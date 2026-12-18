@@ -50,10 +50,36 @@ async function runGit<T>(root: string, args: string[], input: string | undefined
 }
 
 export const git: Git = (root, args, input) => runGit(root, args, input, async (stdout) => {
+  if (args.includes("-z") || args.includes("--show-toplevel")) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stdout) chunks.push(chunk);
+    return decodeGitPaths(Buffer.concat(chunks));
+  }
   let output = "";
   for await (const chunk of stdout.setEncoding("utf8")) output += chunk;
   return output;
 });
+
+export function decodeGitPaths(bytes: Buffer): string {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    for (const field of bytes.toString("latin1").split("\0")) {
+      try {
+        decoder.decode(Buffer.from(field, "latin1"));
+      } catch {
+        const escaped = Array.from(field, char => {
+          const code = char.charCodeAt(0);
+          return code >= 32 && code < 127 && char !== "\\" && char !== '"'
+            ? char : "\\x" + code.toString(16).padStart(2, "0");
+        }).join("");
+        throw new ScarlintError("Invalid UTF-8 in Git path \"" + escaped + "\".");
+      }
+    }
+    throw new ScarlintError("Invalid UTF-8 in Git path output.");
+  }
+}
 
 const slash = (path: string) => path.split(sep).join("/");
 const withoutFinalNewline = (text: string) => text.replace(/\r?\n$/, "");
@@ -135,7 +161,7 @@ const diffOptions = [
   "--ignore-submodules=all", "--find-renames", "--text", "-O", process.platform === "win32" ? "NUL" : devNull,
 ];
 const patchOptions = [
-  "--patch", "--unified=0", "--src-prefix=a/", "--dst-prefix=b/",
+  "--patch", "--unified=0", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/",
   "--output-indicator-old=-", "--output-indicator-new=+", "--output-indicator-context= ",
 ];
 

@@ -30,7 +30,9 @@ export async function suppressions(root: string, files: string[], edited = false
     const findings = await scan(temp, { ruleFile: "rules.yml" }, [...paths.keys()]);
     return findings.map(finding => {
       // ast-grep 0.51.4 crates/config/src/combined.rs: parse_suppression_set
-      const scoped = finding.text.slice(finding.text.indexOf(marker) + marker.length).includes(":");
+      const directive = finding.text.slice(finding.text.indexOf(marker) + marker.length).replace(/\*\/$/, "").trim();
+      const scoped = directive.startsWith(":") && directive.slice(1).trim()
+        .split(/(?:^|\s+)--(?:\s|$)/, 1)[0]!.split(",").some(id => id.trim().length > 0);
       return {
         ...finding, file: paths.get(finding.file)!, text: finding.text.replaceAll(marker, word),
         severity: edited || !scoped ? "error" : "warning",

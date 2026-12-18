@@ -168,3 +168,19 @@ test("verify limits existing matches by default, and add --all skips rules over 
   assert.equal(cli(root, "check", "--staged").status, 0);
   assert.equal(cli(root, "check").status, 1);
 });
+
+for (const args of [["no-eval"], ["--all"]]) {
+  test("starter variants protect future files: " + args.join(" "), async t => {
+    const root = await repository(t, { "app.py": "print(1)\n" });
+    await writeFile(join(root, "app.js"), "eval('1');\n");
+    const added = cli(root, "add", ...args);
+    assert.equal(added.status, 0, added.stderr);
+    for (const file of ["app.js", "later.tsx"]) {
+      await writeFile(join(root, file), "eval('1');\n");
+      execFileSync("git", ["add", "--", file], { cwd: root });
+      const result = cli(root, "check", "--staged", "--json");
+      assert.equal(result.status, 1, result.stderr);
+      assert.ok(JSON.parse(result.stdout).some((finding: { file: string }) => finding.file === file));
+    }
+  });
+}

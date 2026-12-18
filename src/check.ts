@@ -93,11 +93,20 @@ export async function check(root: string, paths: string[], staged: boolean, sinc
       console.error("No earlier version for this branch. Running a full check of HEAD.");
       base = (await git(root, ["hash-object", "-t", "tree", "--stdin"], "")).trim();
     } else {
+      let commit: string | undefined;
       try {
-        const commit = await commitId(root, since);
-        base = (await git(root, ["merge-base", commit, head])).trim();
+        commit = await commitId(root, since);
       } catch (error) {
-        throw new ScarlintError((error as Error).message, "A shallow clone may lack the revision or merge base. Use fetch-depth: 0.");
+        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(since)) {
+          throw new ScarlintError((error as Error).message, "A shallow clone may lack the revision or merge base. Use fetch-depth: 0.");
+        }
+        if (await git(root, ["cat-file", "-t", since]).catch(() => "")) throw error;
+        console.error("Git revision " + since + " is unavailable. Running a full check of HEAD.");
+      }
+      base = commit ? (await git(root, ["merge-base", commit, head]).catch(() => "")).trim() : "";
+      if (!base) {
+        if (commit) console.error("No merge base with HEAD. Running a full check of HEAD.");
+        base = (await git(root, ["hash-object", "-t", "tree", "--stdin"], "")).trim();
       }
     }
     return changedFindings(root, [base, head]);

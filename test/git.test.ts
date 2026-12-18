@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { changedHunks, collectChange, exportIndex, git, repoRoot, trackedFiles } from "../src/git.js";
+import { decodeGitPaths, changedHunks, collectChange, exportIndex, git, repoRoot, trackedFiles } from "../src/git.js";
 
 async function repository(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "scarlint git "));
@@ -120,4 +120,28 @@ test("diff and index export disable repository-configured filters", async (t) =>
   const dest = join(root, "export");
   await exportIndex(root, ["source.ts"], dest);
   assert.equal(await readFile(join(dest, "source.ts"), "utf8"), "modern(1);\n");
+});
+
+test("Git paths decode strictly, preserving valid UTF-8", () => {
+  assert.equal(decodeGitPaths(Buffer.from("caf?.ts\0")), "caf?.ts\0");
+  assert.throws(() => decodeGitPaths(Buffer.from([98, 97, 100, 45, 255, 46, 116, 115, 0])), /bad-\\xff\.ts/);
+});
+
+test("invalid UTF-8 staged filename fails explicitly", { skip: process.platform === "win32" || process.platform === "darwin" }, async t => {
+  const { root, run } = await repository(t);
+  await writeFile(Buffer.concat([Buffer.from(root + "/bad-"), Buffer.from([255]), Buffer.from(".ts")]), "bad();\n");
+  run("add", "-A");
+  await assert.rejects(changedHunks(root, { staged: true }), /bad-\\xff\.ts/);
+});
+
+test("inter-hunk context cannot include unchanged lines", async t => {
+  const { root, run } = await repository(t);
+  await writeFile(join(root, "a.ts"), "one();\nbad();\nthree();\n");
+  run("add", "-A");
+  run("commit", "-m", "baseline");
+  run("config", "diff.interHunkContext", "1");
+  await writeFile(join(root, "a.ts"), "first();\nbad();\nthird();\n");
+  run("add", "-A");
+  const hunks = await changedHunks(root, { staged: true });
+  assert.deepEqual(hunks.get("a.ts")?.map(h => h.new), [{ start: 1, count: 1 }, { start: 3, count: 1 }]);
 });

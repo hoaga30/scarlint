@@ -1,13 +1,13 @@
 import { real } from "./init.js";
 import { parse } from "yaml";
 import { suppressions } from "./suppression.js";
-import { lstat, realpath, readFile } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { languageOf, scan } from "./astgrep.js";
 import { formatFinding, inside } from "./check.js";
 import { changedHunks, trackedFiles } from "./git.js";
 import { sanitizeTerminal } from "./review.js";
-import { missing, object, recordHits, scanConfig } from "./store.js";
+import { missing, object, readOptional, recordHits, safePath, scanConfig } from "./store.js";
 import { ScarlintError } from "./types.js";
 import { touches } from "./verify.js";
 
@@ -32,7 +32,7 @@ export async function hook(root: string, cwd: string, agent: "claude" | "codex",
     const paths = new Set<string>();
     const rawPaths = hookPaths(agent, input).map(raw => resolve(cwd, raw));
     const protectedPaths = [".scarlint/rules", ".scarlint/tests", "sgconfig.yml"];
-    const config = object(parse(await readFile(resolve(root, "sgconfig.yml"), "utf8").catch(() => "")));
+    const config = object(parse((await readOptional(await safePath(root, "sgconfig.yml"))) ?? ""));
     if (Array.isArray(config?.ruleDirs)) protectedPaths.push(...config.ruleDirs.filter((dir): dir is string => typeof dir === "string"));
     const protectedReal = await Promise.all(protectedPaths.map(dir => real(resolve(root, dir))));
     let changedRules = false;

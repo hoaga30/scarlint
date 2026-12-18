@@ -1,6 +1,6 @@
 ﻿import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addRules } from "../src/add.js";
@@ -81,4 +81,29 @@ test("doctor reports one problem outside Git", async t => {
   assert.equal(output.split("\n").filter(line => line.startsWith("problem ")).length, 1);
   assert.match(output, /problem +Git:/);
   assert.match(output, /1 problem$/);
+});
+
+test("doctor distinguishes custom hooks and comments", async t => {
+  const root = await project(t);
+  const file = join(root, ".git/hooks/pre-commit");
+  await writeFile(file, "#!/bin/sh\necho custom\nnpx --no-install scarlint check --staged\n");
+  const custom = await diagnose(t, root);
+  assert.equal(custom.code, 0);
+  assert.match(custom.output, /custom hook, not run by doctor/);
+  assert.match(custom.output, /checks passed$/);
+  await writeFile(file, "#!/bin/sh\n# npx --no-install scarlint check --staged\n");
+  const comment = await diagnose(t, root);
+  assert.equal(comment.code, 1);
+  assert.match(comment.output, /missing scarlint command/);
+});
+
+test("doctor refuses symlinked agent settings", async t => {
+  const root = await project(t);
+  const file = join(root, ".claude/settings.json");
+  const target = join(root, "settings.json");
+  await rename(file, target);
+  try { await symlink(target, file); } catch { t.skip("symlinks unavailable"); return; }
+  const result = await diagnose(t, root);
+  assert.equal(result.code, 1);
+  assert.match(result.output, /Refusing to follow a symlink/);
 });

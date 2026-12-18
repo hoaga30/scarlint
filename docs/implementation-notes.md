@@ -18,6 +18,8 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 - This repository uses scarlint itself. Build first, because the hooks run `dist/`.
 
 ## Known limits, not fixed
+
+- `--staged` and `--since` use the rules in the working tree; a clean checkout, as in CI, uses the committed ones.
 - An uncommitted edit to `sgconfig.yml` or a rule file changes what the pre-commit check enforces.
 - A full `check` skips hidden folders such as `.vitepress`; `--staged` and `--since` check changed files there too.
 - Removing comment markers around old code can expose a violation on a line that did not change; the staged check misses it.

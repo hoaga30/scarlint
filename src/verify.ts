@@ -226,7 +226,7 @@ async function liveFiles(root: string, paths: string[], dest: string, notes: str
   return files;
 }
 
-export const verify: Verify = async ({ root, candidate, change, source, created, maxExisting = DEFAULT_MAX_EXISTING }) => {
+export const verify: Verify = async ({ root, candidate, change, source, created, maxExisting = DEFAULT_MAX_EXISTING, allLanguageVariants = false }) => {
   const { rule, failures } = checkRule(candidate.ruleYaml);
   const secretRule = hasSecret(candidate.ruleYaml) || hasDecodedSecret(rule);
   if (secretRule) failures.push("Rule YAML contains a likely secret; replace it with a placeholder.");
@@ -249,7 +249,7 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
     const variants: { id: string; language: Language }[] = [{ id: rule.id, language: rule.language }];
     if (rule.language !== "Python") {
       for (const { language, suffix } of dialects) {
-        if (language !== rule.language && languages.has(language)) variants.push({ id: `${rule.id}-${suffix}`, language });
+        if (language !== rule.language && (allLanguageVariants || languages.has(language))) variants.push({ id: `${rule.id}-${suffix}`, language });
       }
     }
     const currentMetadata = rule.metadata;

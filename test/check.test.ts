@@ -89,6 +89,16 @@ test("staged check uses the index in an unborn repo and filters partially staged
   assert.equal(zero.status, 1, zero.stderr);
   assert.match(zero.stderr, /full check/);
   assert.equal(JSON.parse(zero.stdout).length, 2);
+  const absent = cli("check", "--since", "f".repeat(40), "--json");
+  assert.equal(absent.status, 1, absent.stderr);
+  assert.match(absent.stderr, /unavailable.*full check/);
+  assert.equal(JSON.parse(absent.stdout).length, 2);
+  const tree = git("rev-parse", "HEAD^{tree}").toString().trim();
+  const unrelated = git("commit-tree", tree, "-m", "unrelated").toString().trim();
+  const noBase = cli("check", "--since", unrelated, "--json");
+  assert.equal(noBase.status, 1, noBase.stderr);
+  assert.match(noBase.stderr, /No merge base.*full check/);
+  assert.equal(JSON.parse(noBase.stdout).length, 2);
   assert.equal(cli("check", "--since=--help").status, 1);
   const unknown = cli("check", "--since", "no-such-revision");
   assert.equal(unknown.status, 1);

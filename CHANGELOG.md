@@ -6,6 +6,7 @@
 
 - Add starter rules for TypeScript, JavaScript and Python without an AI CLI. Use `add` to list them, select rules by ID or install applicable rules with `add --all`.
 - Verify up to four starter rules at a time. Bulk installation skips rules with more than 10 existing matches.
+- Reject non-UTF-8 Git paths explicitly and respect zero inter-hunk context in changed-line checks.
 - Speed up staged checks by processing files in parallel and skipping unsupported files.
 - Improve `learn` so it rejects rules that only guard the line just fixed and suggests unit tests for those mistakes.
 

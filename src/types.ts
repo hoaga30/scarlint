@@ -111,6 +111,7 @@ export interface VerifyOptions {
   candidate: Candidate;
   /** Maximum existing findings outside changed lines. Defaults to 10. */
   maxExisting?: number;
+  allLanguageVariants?: boolean;
   /** Absent when learning from a description only. */
   change?: ChangeSet;
   source: string;

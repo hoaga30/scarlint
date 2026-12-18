@@ -9,7 +9,7 @@ import { git, repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { preCommitPath } from "./init.js";
 import { sanitizeTerminal } from "./review.js";
-import { listRules, object, readOptional, scanConfig } from "./store.js";
+import { listRules, object, readOptional, safePath, scanConfig } from "./store.js";
 
 interface Result {
   status: "ok" | "problem" | "skipped";
@@ -56,7 +56,8 @@ async function checkPreCommit(root: string): Promise<Result> {
   const { file } = await preCommitPath(root);
   const source = await readOptional(file);
   if (source === undefined) return problem("no pre-commit hook", "npx scarlint init");
-  if (!source.includes("npx --no-install scarlint check --staged")) {
+  const command = "npx --no-install scarlint check --staged";
+  if (!source.split(/\r?\n/).some(line => !line.trimStart().startsWith("#") && line.includes(command))) {
     return problem("missing scarlint command", "Add npx --no-install scarlint check --staged to " + file);
   }
   if (process.platform !== "win32") {
@@ -67,12 +68,12 @@ async function checkPreCommit(root: string): Promise<Result> {
       return problem("pre-commit hook is not executable", `chmod +x ${file}`);
     }
   }
-  return { status: "ok", detail: file };
+  return { status: "ok", detail: source === `#!/bin/sh\n${command}\n` ? file : `${file} (custom hook, not run by doctor)` };
 }
 
 async function checkAgent(root: string, agent: "claude" | "codex"): Promise<Result> {
   const path = agent === "claude" ? ".claude/settings.json" : ".codex/hooks.json";
-  const source = await readOptional(resolve(root, path));
+  const source = await readOptional(await safePath(root, path));
   if (source === undefined) return { status: "skipped", detail: "not configured" };
   const entries = object(object(JSON.parse(source))?.hooks)?.PostToolUse;
   const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : "apply_patch";
@@ -89,7 +90,7 @@ async function checkCanary(root: string): Promise<Result> {
   for (const rule of await listRules(root)) {
     const extension = extensions[rule.language];
     if (rule.files.length || !extension) continue;
-    const source = await readOptional(resolve(root, ".scarlint/tests", `${rule.id}-test.yml`));
+    const source = await readOptional(await safePath(root, `.scarlint/tests/${rule.id}-test.yml`));
     const invalid = source && object(parse(source))?.invalid;
     if (!Array.isArray(invalid) || typeof invalid[0] !== "string") continue;
     const temp = await mkdtemp(resolve(tmpdir(), "scarlint-doctor-"));
@@ -109,7 +110,7 @@ async function checkCanary(root: string): Promise<Result> {
           await cp(resolve(root, dir), resolve(temp, relative), { recursive: true });
         }
       }
-      await cp(resolve(root, "sgconfig.yml"), resolve(temp, "sgconfig.yml"));
+      await cp(await safePath(root, "sgconfig.yml"), resolve(temp, "sgconfig.yml"));
       const file = `canary.${extension}`;
       await git(temp, ["init"]);
       await writeFile(resolve(temp, file), invalid[0]);
@@ -152,10 +153,10 @@ export async function doctor(cwd: string): Promise<number> {
   const rules = await item("Rules", "npx scarlint add --all", () => checkRules(root), config);
   const ruleDependency = rules.status !== "ok" ? rules : astGrep;
   const tests = await item("Rule tests", "npx scarlint test", () => checkRuleTests(root), ruleDependency);
-  await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
+  const preCommit = await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
   await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
   await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
   await item("Canary", "npx scarlint test", () => checkCanary(root), tests);
-  console.log(sanitizeTerminal(problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "protected"));
+  console.log(sanitizeTerminal(problems ? `${problems} problem${problems === 1 ? "" : "s"}` : preCommit.detail?.includes("custom hook, not run by doctor") ? "checks passed" : "protected"));
   return problems ? 1 : 0;
 }

@@ -49,7 +49,7 @@ export async function addRules(root: string, ids: string[], all: boolean, create
   const verified = [];
   for (let index = 0; index < selected.length; index += 4) {
     verified.push(...await Promise.allSettled(selected.slice(index, index + 4).map(({ id, candidate }) =>
-      installed.has(id) ? undefined : verify({ root, candidate, source: "starter", created, maxExisting: Infinity }),
+      installed.has(id) ? undefined : verify({ root, candidate, source: "starter", created, maxExisting: Infinity, allLanguageVariants: true }),
     )));
   }
   let exitCode = 0;

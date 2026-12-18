@@ -49,6 +49,8 @@ test("staged check classifies suppression directives on added lines", async (t) 
     { name: "first-line comment followed by an empty line", source: "// ast-grep-ignore\n\nconst value = 1;\n", severity: "error" },
     { name: "JSX comment", file: "sample.tsx", source: "const view = <div>{/* ast-grep-ignore */}</div>;\n", severity: "error" },
     { name: "Python comment", file: "sample.py", source: "# ast-grep-ignore\nvalue = 1\n", severity: "error" },
+    { name: "empty id", source: "// ast-grep-ignore:\nconst value = 1;\n", severity: "error" },
+    { name: "reason only", source: "// ast-grep-ignore: -- reason\nconst value = 1;\n", severity: "error" },
     { name: "named suppression", source: "// ast-grep-ignore: no-as-any\nconst value = input as any;\n", severity: "warning" },
     { name: "named suppression with rationale", source: "// ast-grep-ignore: no-as-any -- legacy API\nconst value = 1;\n", severity: "warning" },
     { name: "mention in a comment", source: "// please ast-grep-ignore\nconst value = 1;\n" },
