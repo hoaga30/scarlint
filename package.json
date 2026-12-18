@@ -1,7 +1,30 @@
 {
   "name": "scarlint",
   "version": "0.1.0",
-  "description": "Turn AI coding mistakes into repo-verified ast-grep rules so agents never repeat them.",
+  "description": "Turn mistakes made by AI coding agents (Claude Code, Codex, Grok) into verified ast-grep lint rules, checked before every commit.",
+  "keywords": [
+    "ai",
+    "ai-agents",
+    "ast-grep",
+    "claude-code",
+    "code-quality",
+    "codex",
+    "developer-tools",
+    "git-hooks",
+    "javascript",
+    "linter",
+    "pre-commit",
+    "python",
+    "static-analysis",
+    "typescript"
+  ],
+  "homepage": "https://github.com/hoaga30/scarlint#readme",
+  "bugs": "https://github.com/hoaga30/scarlint/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hoaga30/scarlint.git"
+  },
+  "author": "hoaga",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -18,7 +41,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node scripts/run-tests.mjs"
+    "test": "npm run build && node scripts/run-tests.mjs",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "@ast-grep/cli": "0.51.4",

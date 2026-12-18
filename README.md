@@ -1,6 +1,10 @@
 # scarlint
 
-Turn AI coding mistakes into repo-verified ast-grep rules so agents never repeat them.
+[![CI](https://github.com/hoaga30/scarlint/actions/workflows/ci.yml/badge.svg)](https://github.com/hoaga30/scarlint/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Turn mistakes made by AI coding agents into verified lint rules, so the same mistake is caught before it is committed again.
+
+Claude Code, Codex and other agents can ignore what you write in `CLAUDE.md` or `AGENTS.md`. scarlint reads the fix you made, asks your AI CLI for an [ast-grep](https://ast-grep.github.io/) rule, and tests that rule against your code before saving it. A Git pre-commit hook and agent hooks then enforce it. Works with TypeScript, JavaScript and Python. Free, MIT licensed, no telemetry.
 
 [Tiếng Việt](README.vi.md)
 

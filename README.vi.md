@@ -2,6 +2,8 @@
 
 Biến lỗi do trợ lý AI viết mã gây ra thành quy tắc ast-grep đã được kiểm chứng trên dự án để trợ lý tránh lặp lại lỗi.
 
+Claude Code, Codex và các trợ lý khác có thể bỏ qua điều bạn ghi trong `CLAUDE.md` hay `AGENTS.md`. scarlint đọc bản sửa của bạn, nhờ AI đề xuất một quy tắc [ast-grep](https://ast-grep.github.io/), rồi thử quy tắc đó trên mã của bạn trước khi lưu. Hỗ trợ TypeScript, JavaScript và Python. Miễn phí, giấy phép MIT, không thu thập dữ liệu.
+
 [English](README.md)
 
 ## Trước và sau
