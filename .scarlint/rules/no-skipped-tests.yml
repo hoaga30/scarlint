@@ -1,0 +1,83 @@
+id: no-skipped-tests
+language: TypeScript
+severity: error
+message: Call it, test, or describe directly. Remove .skip, .only, xit, xtest,
+  xdescribe, fit, and fdescribe.
+rule:
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        all:
+          - has:
+              stopBy: end
+              kind: identifier
+              regex: ^(it|test|describe)$
+          - has:
+              stopBy: end
+              kind: property_identifier
+              regex: ^(skip|only)$
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: identifier
+            regex: ^(xit|xtest|xdescribe|fit|fdescribe)$
+        - has:
+            field: arguments
+            has:
+              nthChild:
+                position: 1
+                ofRule:
+                  not:
+                    kind: comment
+              any:
+                - kind: string
+                - kind: template_string
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-skipped-tests-js
+language: JavaScript
+severity: error
+message: Call it, test, or describe directly. Remove .skip, .only, xit, xtest,
+  xdescribe, fit, and fdescribe.
+rule:
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        all:
+          - has:
+              stopBy: end
+              kind: identifier
+              regex: ^(it|test|describe)$
+          - has:
+              stopBy: end
+              kind: property_identifier
+              regex: ^(skip|only)$
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            kind: identifier
+            regex: ^(xit|xtest|xdescribe|fit|fdescribe)$
+        - has:
+            field: arguments
+            has:
+              nthChild:
+                position: 1
+                ofRule:
+                  not:
+                    kind: comment
+              any:
+                - kind: string
+                - kind: template_string
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

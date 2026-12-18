@@ -1,0 +1,61 @@
+id: no-async-promise-executor
+language: TypeScript
+severity: error
+message: Pass a non-async function to new Promise, and move await into the
+  function that calls it.
+rule:
+  kind: new_expression
+  all:
+    - has:
+        field: constructor
+        stopBy: neighbor
+        kind: identifier
+        regex: ^Promise$
+    - has:
+        kind: arguments
+        stopBy: neighbor
+        all:
+          - regex: ^\(\s*async\b
+          - has:
+              stopBy: neighbor
+              any:
+                - kind: arrow_function
+                  regex: ^async\b
+                - kind: function_expression
+                  regex: ^async\b
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-async-promise-executor-js
+language: JavaScript
+severity: error
+message: Pass a non-async function to new Promise, and move await into the
+  function that calls it.
+rule:
+  kind: new_expression
+  all:
+    - has:
+        field: constructor
+        stopBy: neighbor
+        kind: identifier
+        regex: ^Promise$
+    - has:
+        kind: arguments
+        stopBy: neighbor
+        all:
+          - regex: ^\(\s*async\b
+          - has:
+              stopBy: neighbor
+              any:
+                - kind: arrow_function
+                  regex: ^async\b
+                - kind: function_expression
+                  regex: ^async\b
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

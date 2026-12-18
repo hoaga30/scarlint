@@ -1,0 +1,69 @@
+id: no-tls-verify-off
+language: TypeScript
+severity: error
+message: "Keep TLS verification on. Use rejectUnauthorized: true and do not set
+  NODE_TLS_REJECT_UNAUTHORIZED to 0."
+rule:
+  any:
+    - kind: pair
+      all:
+        - has:
+            field: key
+            stopBy: neighbor
+            regex: ^["']?rejectUnauthorized["']?$
+        - has:
+            field: value
+            stopBy: neighbor
+            regex: ^false$
+    - kind: assignment_expression
+      all:
+        - has:
+            field: left
+            stopBy: neighbor
+            pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED
+        - has:
+            field: right
+            stopBy: neighbor
+            any:
+              - regex: ^0$
+              - regex: ^["']0["']$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-tls-verify-off-js
+language: JavaScript
+severity: error
+message: "Keep TLS verification on. Use rejectUnauthorized: true and do not set
+  NODE_TLS_REJECT_UNAUTHORIZED to 0."
+rule:
+  any:
+    - kind: pair
+      all:
+        - has:
+            field: key
+            stopBy: neighbor
+            regex: ^["']?rejectUnauthorized["']?$
+        - has:
+            field: value
+            stopBy: neighbor
+            regex: ^false$
+    - kind: assignment_expression
+      all:
+        - has:
+            field: left
+            stopBy: neighbor
+            pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED
+        - has:
+            field: right
+            stopBy: neighbor
+            any:
+              - regex: ^0$
+              - regex: ^["']0["']$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

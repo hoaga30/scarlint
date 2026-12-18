@@ -1,0 +1,19 @@
+id: no-eval
+valid:
+  - |
+    obj.eval();
+  - |
+    evaluate(code);
+  - |
+    new FunctionFactory();
+  - |
+    (0, eval)("1");
+invalid:
+  - |
+    eval(code);
+  - |
+    const fn = new Function("a", "return a;");
+  - |
+    const result = eval("1");
+  - |
+    Function("return 1");

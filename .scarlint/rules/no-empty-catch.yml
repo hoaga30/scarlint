@@ -1,0 +1,33 @@
+id: no-empty-catch
+language: TypeScript
+severity: error
+message: Handle the caught error, or add a comment that says why the catch block
+  is empty.
+rule:
+  kind: catch_clause
+  has:
+    stopBy: neighbor
+    kind: statement_block
+    regex: ^\{\s*\}$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-empty-catch-js
+language: JavaScript
+severity: error
+message: Handle the caught error, or add a comment that says why the catch block
+  is empty.
+rule:
+  kind: catch_clause
+  has:
+    stopBy: neighbor
+    kind: statement_block
+    regex: ^\{\s*\}$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

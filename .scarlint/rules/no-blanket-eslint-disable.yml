@@ -1,0 +1,27 @@
+id: no-blanket-eslint-disable
+language: TypeScript
+severity: error
+message: Name the eslint rules to disable, for example eslint-disable-next-line
+  no-console.
+rule:
+  kind: comment
+  regex: eslint-disable(-next-line|-line)?(\s+--[^\n]*)?\s*(\*/)?\s*$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-blanket-eslint-disable-js
+language: JavaScript
+severity: error
+message: Name the eslint rules to disable, for example eslint-disable-next-line
+  no-console.
+rule:
+  kind: comment
+  regex: eslint-disable(-next-line|-line)?(\s+--[^\n]*)?\s*(\*/)?\s*$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

@@ -1,0 +1,24 @@
+id: no-blanket-eslint-disable
+valid:
+  - |
+    // eslint-disable-next-line no-console
+    console.log(value);
+  - |
+    /* eslint-disable no-alert */
+    alert(value);
+  - |
+    // eslint-enable
+    const ready = 1;
+invalid:
+  - |
+    // eslint-disable-next-line
+    const ready = 1;
+  - |
+    /* eslint-disable */
+    const ready = 1;
+  - |
+    // eslint-disable-line
+    const ready = 1;
+  - |
+    // eslint-disable -- legacy file
+    const ready = 1;

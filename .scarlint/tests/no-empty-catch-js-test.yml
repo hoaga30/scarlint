@@ -1,0 +1,16 @@
+id: no-empty-catch-js
+valid:
+  - |
+    try { run(); } catch (error) { console.error(error); }
+  - |
+    try { run(); } catch (error) { /* missing file is fine */ }
+  - |
+    try { run(); } catch (error) { throw error; }
+invalid:
+  - |
+    try { run(); } catch (error) {}
+  - |
+    try { run(); } catch {}
+  - |
+    try { run(); } catch (error) {
+    }

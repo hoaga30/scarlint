@@ -1,0 +1,15 @@
+id: no-async-foreach-js
+valid:
+  - |
+    items.forEach((item) => { item(); });
+  - |
+    items.forEach(function (item) { item(); });
+  - |
+    items.forEach(async);
+invalid:
+  - |
+    items.forEach(async (item) => { await item(); });
+  - |
+    items.forEach(async function (item) { await item(); });
+  - |
+    items.forEach(async item => item);

@@ -1,0 +1,65 @@
+id: no-async-foreach
+language: TypeScript
+severity: error
+message: Await items in a for...of loop instead of passing an async function to forEach.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        stopBy: neighbor
+        kind: member_expression
+        has:
+          field: property
+          stopBy: neighbor
+          regex: ^forEach$
+    - has:
+        field: arguments
+        stopBy: neighbor
+        all:
+          - regex: ^\(\s*async\b
+          - has:
+              stopBy: neighbor
+              any:
+                - kind: arrow_function
+                  regex: ^async\b
+                - kind: function_expression
+                  regex: ^async\b
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-async-foreach-js
+language: JavaScript
+severity: error
+message: Await items in a for...of loop instead of passing an async function to forEach.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        stopBy: neighbor
+        kind: member_expression
+        has:
+          field: property
+          stopBy: neighbor
+          regex: ^forEach$
+    - has:
+        field: arguments
+        stopBy: neighbor
+        all:
+          - regex: ^\(\s*async\b
+          - has:
+              stopBy: neighbor
+              any:
+                - kind: arrow_function
+                  regex: ^async\b
+                - kind: function_expression
+                  regex: ^async\b
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

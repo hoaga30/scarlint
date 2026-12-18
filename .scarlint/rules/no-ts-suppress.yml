@@ -1,0 +1,25 @@
+id: no-ts-suppress
+language: TypeScript
+severity: error
+message: Remove @ts-ignore and @ts-nocheck. Use @ts-expect-error with a short reason.
+rule:
+  kind: comment
+  regex: "@ts-(ignore|nocheck)([^A-Za-z0-9_-]|$)"
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-ts-suppress-js
+language: JavaScript
+severity: error
+message: Remove @ts-ignore and @ts-nocheck. Use @ts-expect-error with a short reason.
+rule:
+  kind: comment
+  regex: "@ts-(ignore|nocheck)([^A-Za-z0-9_-]|$)"
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

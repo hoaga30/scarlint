@@ -1,0 +1,47 @@
+id: no-eval
+language: TypeScript
+severity: error
+message: Call an existing function instead of using eval or the Function constructor.
+rule:
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        stopBy: neighbor
+        kind: identifier
+        regex: ^(eval|Function)$
+    - kind: new_expression
+      has:
+        field: constructor
+        stopBy: neighbor
+        kind: identifier
+        regex: ^Function$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples
+---
+id: no-eval-js
+language: JavaScript
+severity: error
+message: Call an existing function instead of using eval or the Function constructor.
+rule:
+  any:
+    - kind: call_expression
+      has:
+        field: function
+        stopBy: neighbor
+        kind: identifier
+        regex: ^(eval|Function)$
+    - kind: new_expression
+      has:
+        field: constructor
+        stopBy: neighbor
+        kind: identifier
+        regex: ^Function$
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: starter
+    verified: examples

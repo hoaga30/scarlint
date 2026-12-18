@@ -1,0 +1,13 @@
+id: no-skipped-tests-js
+valid:
+  - it("runs", () => {});
+  - queue.skip(1);
+  - test.each([1])("row", () => {});
+  - fit(sizeAt(index));
+  - describe.skipIf(false, "later", () => {});
+invalid:
+  - it.skip("later", () => {});
+  - test.only("focus", () => {});
+  - describe.skip.each([1])("row", () => {});
+  - xit("hidden", () => {});
+  - fdescribe(`focus`, () => {});

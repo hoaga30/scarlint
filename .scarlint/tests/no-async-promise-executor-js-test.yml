@@ -1,0 +1,13 @@
+id: no-async-promise-executor-js
+valid:
+  - |
+    new Promise((resolve) => { resolve(1); });
+  - |
+    new Promise(executor);
+  - |
+    Promise.resolve(async () => 1);
+invalid:
+  - |
+    new Promise(async (resolve) => { resolve(1); });
+  - |
+    new Promise(async function (resolve) { resolve(1); });

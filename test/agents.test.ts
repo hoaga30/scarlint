@@ -185,7 +185,9 @@ test("timeout stops the agent and its grandchild", async (t) => {
   } finally {
     const ids = await readFile(pids, "utf8").catch(() => "");
     for (const pid of ids.split(" ").map(Number).filter(Boolean)) {
-      try { process.kill(pid, "SIGKILL"); } catch {}
+      try { process.kill(pid, "SIGKILL"); } catch {
+        // The timeout may already have killed this process.
+      }
     }
   }
 });

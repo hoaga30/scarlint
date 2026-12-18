@@ -1,0 +1,21 @@
+id: no-as-any
+valid:
+  - |
+    const value = input as unknown;
+  - |
+    const value = input as string;
+  - |
+    const value = input as unknown as string;
+  - |
+    const value = x as Handler<any, any>;
+  - |
+    const value = x as any[];
+invalid:
+  - |
+    const value = input as any;
+  - |
+    const value = input as any as string;
+  - |
+    function take(input: string) { return input as any; }
+  - |
+    const node = { ref: (props as any).ref } as unknown as Node;

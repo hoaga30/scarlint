@@ -30,7 +30,9 @@ async function executable(path: string): Promise<string | undefined> {
       if (!(await stat(file)).isFile()) continue;
       await access(file, windows ? constants.F_OK : constants.X_OK);
       return file;
-    } catch {}
+    } catch {
+      // An unavailable candidate must not stop the search for an executable.
+    }
   }
 }
 
@@ -56,7 +58,9 @@ function customCommand(input: string | undefined): [string, ...string[]] {
         value.every((arg: unknown) => typeof arg === "string" && !arg.includes("\0"))) {
       return value as [string, ...string[]];
     }
-  } catch {}
+  } catch {
+    // Invalid JSON gets the same actionable configuration error as invalid argv.
+  }
   throw new ScarlintError("SCARLINT_AGENT_CMD must be a JSON argv array with a program and string arguments.",
     'Example: ["node","C:/tools/agent.cjs"]');
 }
@@ -82,7 +86,9 @@ async function killTree(child: ChildProcess, taskkill: string | undefined) {
     try {
       process.kill(-child.pid, "SIGKILL");
       return;
-    } catch {}
+    } catch {
+      // If killing the process group fails, try killing the child directly.
+    }
   }
   child.kill("SIGKILL");
 }

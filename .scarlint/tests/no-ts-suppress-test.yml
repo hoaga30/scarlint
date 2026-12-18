@@ -1,0 +1,20 @@
+id: no-ts-suppress
+valid:
+  - |
+    // @ts-expect-error missing field
+    const ready = 1;
+  - |
+    const text = "@ts-ignore";
+  - |
+    // ts-ignore is not a directive here
+    const ready = 1;
+invalid:
+  - |
+    // @ts-ignore
+    const ready = 1;
+  - |
+    /* @ts-nocheck */
+    const ready = 1;
+  - |
+    // @ts-ignore until the types land
+    const ready = 1;

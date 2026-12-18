@@ -13,6 +13,7 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 - Full `check` with five rules: 0.3 to 1.3 s on hono, excalidraw, httpx, django and vite (up to 3,000 source files).
 - `check --staged` started one Git process per file: 44 s for 681 staged files in django. Running eight at once and skipping unsupported files brings it to 8 s.
 - `learn` on real fix commits: API and convention changes become usable rules; most logic fixes are refused, correctly. Some rules only guarded the one function or file that was just fixed. The prompt now refuses those, and without a description a rule whose `files` has no glob is rejected. In the 19-commit rerun none of the earlier pinned rules came back.
+- Starter rules were measured on five real projects (hono, excalidraw, httpx, django and vite). On hono, `add --all` took 20 s verifying rules one by one and 8 s verifying four at a time.
 - This repository uses scarlint itself. Build first, because the hooks run `dist/`.
 
 ## Known limits, not fixed
@@ -26,7 +27,7 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 1. Keep CI green on Linux, macOS and Windows.
 2. Submit to the awesome lists that accept a project this young.
 3. Set up trusted publishing from GitHub Actions for later releases.
-4. `fix` rewrites and a small library of ready-made rules.
+4. `fix` rewrites.
 
 ## Working with other AI CLIs
 - Codex's Windows sandbox blocks child processes started from Node (`spawn EPERM`). Run the suite outside the sandbox.

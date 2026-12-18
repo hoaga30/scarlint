@@ -88,7 +88,9 @@ function extract(raw: string): unknown {
   const text = raw.trim();
   try {
     return JSON.parse(text);
-  } catch {}
+  } catch {
+    // The agent may have wrapped its JSON in a fence or surrounding text.
+  }
 
   const fence = /^```(?:json)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text);
   if (fence) {
