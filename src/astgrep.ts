@@ -128,8 +128,7 @@ export async function scanPrepared(cwd: string, target: Target, paths: string[])
   if (!paths.length) return [];
   const args = [
     "scan", "--json=stream", "--color", "never", "--custom-languages", "ignore",
-    // An all-ID filter disables ast-grep's automatic unused-suppression hints while preserving user rules with that ID.
-    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : ["--filter", "(?s:.*)"]),
+    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : []),
     ...(target.config ? ["--config", resolve(cwd, target.config)] : []),
     "--",
   ];
@@ -146,7 +145,10 @@ export async function scanPrepared(cwd: string, target: Target, paths: string[])
     }
     const lines = stdout.split(/\r?\n/);
     if (lines.at(-1) === "") lines.pop();
-    lines.forEach((line, i) => findings.push(parseFinding(cwd, line, i + 1)));
+    lines.forEach((line, i) => {
+      const finding = parseFinding(cwd, line, i + 1);
+      if (finding.ruleId !== "unused-suppression" || finding.severity !== "hint") findings.push(finding);
+    });
   }
   for (const path of paths) {
     const length = path.length * 2 + 3;

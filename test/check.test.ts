@@ -7,6 +7,39 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Finding } from "../src/types.js";
 
+test("checks and installed hooks succeed after init with no rules", async t => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint empty gates "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entry = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const cli = (input: string, ...args: string[]) => spawnSync(process.execPath, [entry, ...args],
+    { cwd: root, input, encoding: "utf8" });
+  git("init");
+  git("config", "--local", "user.name", "Fixture");
+  git("config", "--local", "user.email", "fixture@example.invalid");
+  git("config", "--local", "core.hooksPath", ".git/hooks");
+  git("commit", "--allow-empty", "-m", "Baseline");
+  assert.equal(cli("", "init", "--agent", "claude").status, 0);
+
+  // Expose the compiled CLI to npx in the fixture without downloading a package.
+  const bin = join(root, "node_modules", ".bin");
+  await mkdir(bin, { recursive: true });
+  const shellQuote = (path: string) => "'" + path.replaceAll("\\", "/").replaceAll("'", "'\\''") + "'";
+  await writeFile(join(bin, "scarlint"), `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(entry)} "$@"\n`, { mode: 0o755 });
+  await writeFile(join(bin, "scarlint.cmd"), `@"${process.execPath}" "${entry}" %*\r\n`);
+
+  await writeFile(join(root, "source.ts"), "const value = 1;\n");
+  git("add", "--", "source.ts");
+  for (const args of [["check"], ["check", "--staged"], ["check", "--since", "HEAD"]]) {
+    const result = cli("", ...args, "--json");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), []);
+  }
+  const edit = cli(JSON.stringify({ tool_input: { file_path: "source.ts" } }), "hook", "claude");
+  assert.equal(edit.status, 0, edit.stderr);
+  git("commit", "-m", "Add source through installed hook");
+});
+
 test("staged check uses the index in an unborn repo and filters partially staged lines", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "scarlint staged "));
   t.after(() => rm(root, { recursive: true, force: true }));

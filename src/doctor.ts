@@ -54,9 +54,18 @@ async function checkRuleTests(root: string): Promise<Result> {
 
 async function checkPreCommit(root: string): Promise<Result> {
   const { file } = await preCommitPath(root);
-  await access(file, process.platform === "win32" ? constants.F_OK : constants.X_OK);
-  if (!(await readFile(file, "utf8")).includes("npx --no-install scarlint check --staged")) {
+  const source = await readOptional(file);
+  if (source === undefined) return problem("no pre-commit hook", "npx scarlint init");
+  if (!source.includes("npx --no-install scarlint check --staged")) {
     return problem("missing scarlint command", "Add npx --no-install scarlint check --staged to " + file);
+  }
+  if (process.platform !== "win32") {
+    try {
+      await access(file, constants.X_OK);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
+      return problem("pre-commit hook is not executable", `chmod +x ${file}`);
+    }
   }
   return { status: "ok", detail: file };
 }
@@ -132,7 +141,7 @@ export async function doctor(cwd: string): Promise<number> {
     }
     if (result.status === "problem") problems++;
     const detail = result.detail ? `: ${result.detail.replace(/\s+/g, " ")}` : "";
-    console.log(sanitizeTerminal(`${result.status.padEnd(9)}${name}${detail}${result.fix ? ` — ${result.fix}` : ""}`));
+    console.log(sanitizeTerminal(`${result.status.padEnd(9)}${name}${detail}${result.fix ? ` - ${result.fix}` : ""}`));
     return result;
   }
 
@@ -143,10 +152,10 @@ export async function doctor(cwd: string): Promise<number> {
   const rules = await item("Rules", "npx scarlint add --all", () => checkRules(root), config);
   const ruleDependency = rules.status !== "ok" ? rules : astGrep;
   const tests = await item("Rule tests", "npx scarlint test", () => checkRuleTests(root), ruleDependency);
-  await item("Pre-commit", "npx scarlint init (add the command to the existing hook; chmod +x if needed)", () => checkPreCommit(root), gitResult);
+  await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
   await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
   await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
   await item("Canary", "npx scarlint test", () => checkCanary(root), tests);
-  console.log(sanitizeTerminal(problems ? `${problems} problems` : "protected"));
+  console.log(sanitizeTerminal(problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "protected"));
   return problems ? 1 : 0;
 }

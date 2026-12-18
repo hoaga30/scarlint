@@ -42,8 +42,8 @@ test("doctor reports a protected project and Codex trust note", async t => {
 test("doctor detects missing pre-commit hook", async t => {
   const { code, output } = await diagnose(t, await project(t, false));
   assert.equal(code, 1);
-  assert.match(output, /problem +Pre-commit:/);
-  assert.match(output, /1 problems$/);
+  assert.match(output, /problem +Pre-commit: no pre-commit hook - npx scarlint init\n/);
+  assert.match(output, /1 problem$/);
 });
 
 test("doctor honors core.hooksPath", async t => {
@@ -62,7 +62,7 @@ test("doctor reports failed rule tests", async t => {
   const { code, output } = await diagnose(t, root);
   assert.equal(code, 1);
   assert.match(output, /problem +Rule tests:.*fail/i);
-  assert.match(output, /1 problems$/);
+  assert.match(output, /1 problem$/);
 });
 
 test("doctor reports no rules and skips tests", async t => {
@@ -70,7 +70,7 @@ test("doctor reports no rules and skips tests", async t => {
   assert.equal(code, 1);
   assert.match(output, /problem +Rules: no rules installed/);
   assert.match(output, /skipped +Rule tests: no rules installed/);
-  assert.match(output, /1 problems$/);
+  assert.match(output, /1 problem$/);
 });
 
 test("doctor reports one problem outside Git", async t => {
@@ -80,5 +80,5 @@ test("doctor reports one problem outside Git", async t => {
   assert.equal(code, 1);
   assert.equal(output.split("\n").filter(line => line.startsWith("problem ")).length, 1);
   assert.match(output, /problem +Git:/);
-  assert.match(output, /1 problems$/);
+  assert.match(output, /1 problem$/);
 });

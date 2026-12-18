@@ -36,7 +36,7 @@ export async function suppressions(root: string, files: string[], edited = false
         severity: edited || !scoped ? "error" : "warning",
         message: edited ? "Fix the code or ask the user before suppressing a rule."
           : scoped ? "Prefer fixing the code. Keep this suppression only if intentional."
-          : "Fix the code or specify the rule IDs to suppress.",
+          : `Fix the code or write ${finding.text.startsWith("#") ? "#" : "//"} ast-grep-ignore: rule-id -- reason`,
       };
     });
   } finally {
