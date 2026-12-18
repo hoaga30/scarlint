@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+import { link, lstat, mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { isMap, isSeq, parseAllDocuments, parseDocument, stringify } from "yaml";
+import { ScarlintError, type EnsureLayout, type ListRules, type RecordHits, type SaveRule } from "./types.js";
+
+export function missing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+export async function safePath(root: string, path: string): Promise<string> {
+  let file = root;
+  for (const part of path.split("/")) {
+    file = join(file, part);
+    try {
+      if ((await lstat(file)).isSymbolicLink()) {
+        throw new ScarlintError(`Refusing to follow a symlink at ${path}.`);
+      }
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+  }
+  return file;
+}
+
+export async function readOptional(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+
+export async function atomicWrite(file: string, content: string, exclusive = false, mode?: number): Promise<void> {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  const handle = await open(temporary, "wx", mode);
+  try {
+    try {
+      await handle.writeFile(content);
+    } finally {
+      await handle.close();
+    }
+    if (exclusive) await link(temporary, file);
+    else await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+export function object(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+}
+
+function configDocument(source: string) {
+  const document = parseDocument(source);
+  if (document.errors.length || (document.contents !== null && !isMap(document.contents))) {
+    throw new ScarlintError("Invalid sgconfig.yml.");
+  }
+  if (document.has("customLanguages")) {
+    throw new ScarlintError("sgconfig.yml cannot load custom language libraries.");
+  }
+  return document;
+}
+
+export async function scanConfig(root: string): Promise<string> {
+  for (const dir of ["rules", "tests"]) await safePath(root, `.scarlint/${dir}`);
+  const file = await safePath(root, "sgconfig.yml");
+  const source = await readOptional(file);
+  if (source === undefined) throw new ScarlintError("Missing sgconfig.yml.", "Run scarlint init.");
+  configDocument(source);
+  return file;
+}
+
+export const ensureLayout: EnsureLayout = async (root) => {
+  const config = await safePath(root, "sgconfig.yml");
+  const ignore = await safePath(root, ".scarlint/.gitignore");
+  const source = await readOptional(config);
+  const document = configDocument(source ?? "");
+  for (const [key, value] of [
+    ["ruleDirs", ".scarlint/rules"],
+    ["testConfigs", { testDir: ".scarlint/tests" }],
+  ] as const) {
+    if (!document.has(key)) document.set(key, document.createNode([]));
+    const sequence = document.get(key);
+    if (!isSeq(sequence)) throw new ScarlintError(`sgconfig.yml ${key} must be a sequence.`);
+    const values: unknown[] = sequence.toJSON() as unknown[];
+    if (!values.some((entry) => typeof value === "string" ? entry === value : object(entry)?.testDir === value.testDir)) {
+      sequence.add(document.createNode(value));
+    }
+  }
+  const directories = await Promise.all(["rules", "tests", "pending"].map((dir) => safePath(root, `.scarlint/${dir}`)));
+  for (const directory of directories) await mkdir(directory, { recursive: true });
+  const text = document.toString();
+  if (source !== text) await atomicWrite(config, text);
+  let ignored = await readOptional(ignore) ?? "";
+  const previous = ignored;
+  for (const entry of ["pending/", "state.json"]) {
+    if (!ignored.split(/\r?\n/).includes(entry)) ignored += `${ignored && !ignored.endsWith("\n") ? "\n" : ""}${entry}\n`;
+  }
+  if (ignored !== previous) await atomicWrite(ignore, ignored);
+  return ["sgconfig.yml", ".scarlint/.gitignore"];
+};
+
+const idPattern = /^[a-z][a-z0-9-]*$/;
+
+export function requireId(id: string): void {
+  if (!idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
+}
+
+export async function ruleFiles(root: string): Promise<string[]> {
+  const dir = await safePath(root, ".scarlint/rules");
+  try {
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name))
+      .map((entry) => `.scarlint/rules/${entry.name}`).sort();
+  } catch (error) {
+    if (missing(error)) return [];
+    throw error;
+  }
+}
+
+export async function loadDocuments(root: string, file: string) {
+  return parseAllDocuments(await readFile(await safePath(root, file), "utf8"));
+}
+
+export const saveRule: SaveRule = async (root, accepted) => {
+  requireId(accepted.id);
+  await ensureLayout(root);
+  const used = new Set((await listRules(root)).map(({ id }) => id));
+  for (let suffix = 1; ; suffix++) {
+    const id = suffix === 1 ? accepted.id : `${accepted.id.slice(0, 59 - String(suffix).length)}-${suffix}`;
+    const documents = accepted.documents.map((entry) => {
+      requireId(entry.id);
+      if (entry.id !== accepted.id && !entry.id.startsWith(`${accepted.id}-`)) {
+        throw new ScarlintError("Rule document ID does not match its candidate.");
+      }
+      const docId = id + entry.id.slice(accepted.id.length);
+      const yaml = parseDocument(entry.yaml);
+      if (yaml.errors.length || !isMap(yaml.contents)) throw new ScarlintError("Invalid rule document.");
+      yaml.set("id", docId);
+      return { id: docId, yaml: yaml.toString().replace(/^---\r?\n/, "") };
+    });
+    if (documents.some((entry) => used.has(entry.id))) continue;
+    const rule = `.scarlint/rules/${id}.yml`;
+    const entries = documents.map((entry): [string, string] => [
+      `.scarlint/tests/${entry.id}-test.yml`,
+      stringify({ id: entry.id, ...accepted.examples }),
+    ]);
+    if (new Set(entries.map(([file]) => file)).size !== entries.length || !entries.length) {
+      throw new ScarlintError("Expected distinct rule documents.");
+    }
+    const written: string[] = [];
+    try {
+      for (const [file, data] of entries) {
+        await atomicWrite(await safePath(root, file), data, true);
+        written.push(file);
+      }
+      await atomicWrite(await safePath(root, rule), documents.map((doc) => doc.yaml).join("---\n"), true);
+      return [rule, ...written];
+    } catch (error) {
+      for (const file of written) await rm(await safePath(root, file));
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+};
+
+interface Hit { count: number; last: string }
+
+async function hitState(file: string): Promise<Map<string, Hit>> {
+  const hits = new Map<string, Hit>();
+  try {
+    const state = object(JSON.parse(await readFile(file, "utf8")));
+    if (state?.version !== 1) return hits;
+    for (const [id, raw] of Object.entries(object(state.hits) ?? {})) {
+      const hit = object(raw);
+      if (typeof hit?.count === "number" && Number.isSafeInteger(hit.count) && hit.count >= 0 &&
+        typeof hit.last === "string") hits.set(id, { count: hit.count, last: hit.last });
+    }
+  } catch {
+    // Hit counts are advisory.
+  }
+  return hits;
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+export const listRules: ListRules = async (root) => {
+  const hits = await hitState(await safePath(root, ".scarlint/state.json"));
+  const rules = [];
+  for (const file of await ruleFiles(root)) {
+    for (const doc of await loadDocuments(root, file)) {
+      if (doc.errors.length) continue;
+      const rule = object(doc.toJS());
+      if (typeof rule?.id !== "string") continue;
+      const metadata = object(object(rule.metadata)?.scarlint);
+      rules.push({
+        id: rule.id, file, language: stringOrNull(rule.language) ?? "",
+        severity: stringOrNull(rule.severity) ?? "", message: stringOrNull(rule.message) ?? "",
+        files: Array.isArray(rule.files) ? rule.files.filter((value): value is string => typeof value === "string") : [],
+        created: stringOrNull(metadata?.created), source: stringOrNull(metadata?.source),
+        hits: hits.get(rule.id)?.count ?? 0,
+      });
+    }
+  }
+  return rules;
+};
+
+export const recordHits: RecordHits = async (root, findings) => {
+  if (!findings.length) return;
+  try {
+    const file = await safePath(root, ".scarlint/state.json");
+    const hits = await hitState(file);
+    const last = new Date().toISOString();
+    for (const { ruleId } of findings) hits.set(ruleId, { count: (hits.get(ruleId)?.count ?? 0) + 1, last });
+    await atomicWrite(file, JSON.stringify({ version: 1, hits: Object.fromEntries(hits) }) + "\n");
+  } catch {
+    // Hit counts must never break a check.
+  }
+};

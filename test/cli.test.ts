@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+test("CLI exposes version and an example per command and rejects conflicting flags", () => {
+  const cli = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [
+      fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+    ], { encoding: "utf8" });
+    if (result.error) throw result.error;
+    return result;
+  };
+  assert.match(cli("--version").stdout, /^\d+\.\d+\.\d+/);
+  for (const name of ["learn", "init", "check", "test", "list", "accept", "prune", "hook"]) {
+    const help = cli(name, "--help");
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, new RegExp(`Example.*scarlint ${name}`));
+  }
+  assert.equal(cli("learn", "hint", "--no-diff", "--staged").status, 2);
+  assert.equal(cli("learn", "--no-diff").status, 2);
+  assert.equal(cli("prune", "--days", "2.5").status, 2);
+  assert.equal(cli("unknown").status, 2);
+});
+
+
+test("description-only learn verifies a local agent reply and queues it for review", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "scarlint learn "));
+  const agentDir = await mkdtemp(join(tmpdir(), "scarlint agent "));
+  t.after(async () => {
+    await rm(root, { recursive: true, force: true });
+    await rm(agentDir, { recursive: true, force: true });
+  });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  git("init");
+  git("config", "--local", "user.name", "Fixture");
+  git("config", "--local", "user.email", "fixture@example.invalid");
+  git("config", "--local", "core.autocrlf", "false");
+  const agent = join(agentDir, "mock agent.cjs");
+  const reply = {
+    decision: "rule", reason: "The call is identifiable in a single file.",
+    candidate: {
+      ruleYaml: "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n",
+      examples: { valid: ["good()", "ok()"], invalid: ["bad();", "const result = bad();"] },
+    },
+  };
+  await writeFile(agent,
+    `let prompt = ""; process.stdin.setEncoding("utf8").on("data", (text) => { prompt += text; });` +
+    `process.stdin.on("end", () => { if (!prompt.includes("Avoid bad calls")) process.exit(1); ` +
+    `console.log(${JSON.stringify(JSON.stringify(reply))}); });\n`);
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)),
+    "learn", "Avoid bad calls", "--no-diff", "--agent", "custom", "--timeout", "10",
+  ], { cwd: root, encoding: "utf8", env: { ...process.env, SCARLINT_AGENT_CMD: JSON.stringify([process.execPath, agent]) } });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 3, result.stderr);
+  assert.match(result.stdout, /scarlint accept no-bad/);
+  const pending = JSON.parse(await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8"));
+  assert.match(pending.documents[0].yaml, /source: description/);
+});
