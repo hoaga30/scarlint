@@ -6,7 +6,7 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. It 
 - 63 automated tests pass on Windows with Node 26. CI passed on Linux, macOS and Windows with Node 20 and 24. macOS jobs sometimes fail because GitHub has no free machine; rerun them.
 - Security review in three parts by two different AIs. The confirmed gaps are fixed with tests: `files` globs were ignored by `check --staged`, `-diff` attributes, renames and unreadable files passed silently, rule folders could point outside the repo, and an agent could be picked up from the project's `node_modules/.bin`.
 - Trial by an AI that only had the README. It hit the `files` glob bug on its own. Replaying that scenario on the fixed build blocks the commit.
-- The edit hook works in a live Claude Code session. The Codex hook has automated tests only.
+- The edit hook works in a live Claude Code session. It also works in a live Codex session (0.179.0): the finding reached the agent right after its edit.
 - Final build, real agents, four fixes in a sample repo: three rules (Codex 25 s, Grok 92 s and 104 s, all on the first attempt) and one correct refusal (12 s). Two of the rules each found one more real occurrence.
 
 ## Known limits, not fixed
@@ -18,7 +18,7 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. It 
 
 ## Next
 1. Keep CI green on Linux, macOS and Windows.
-2. Try the Codex hook in a live session.
+2. Submit to the awesome lists that accept a project this young.
 3. Publish to npm (approved 2026-12-18; needs the owner to create the account).
 4. `fix` rewrites and a small library of ready-made rules.
 
