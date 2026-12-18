@@ -3,10 +3,17 @@ import { resolveAgent } from "./agents.js";
 import { collectChange, trackedFiles } from "./git.js";
 import { buildPrompt, parseReply } from "./prompt.js";
 import { redact } from "./redact.js";
+import { checkRule } from "./schema.js";
 import { ScarlintError, type AgentReply, type BuildPrompt, type Language, type Learn } from "./types.js";
 import { verify } from "./verify.js";
 
 const safe = (text: string) => redact(text).text;
+
+/** A rule pinned to the files that were just fixed can never catch the mistake again elsewhere. */
+function pinnedToFiles(ruleYaml: string): boolean {
+  const files = checkRule(ruleYaml).rule?.files;
+  return Array.isArray(files) && files.length > 0 && files.every((file) => typeof file === "string" && !/[*?[{]/.test(file));
+}
 
 export const learn: Learn = async ({ root, source, description, agent: name, timeoutMs, created, log }, deps) => {
   if (!source && !description.trim()) {
@@ -40,7 +47,9 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
     if (reply?.decision === "not_expressible") {
       return { kind: "not_expressible", reason: reply.reason, fallback: reply.fallback };
     }
-    if (reply) {
+    if (reply && change && !description.trim() && pinnedToFiles(reply.candidate.ruleYaml)) {
+      failures = ["files names only single files. Use folder globs if the mistake can recur elsewhere, otherwise return not_expressible."];
+    } else if (reply) {
       const result = await verify({ root, candidate: reply.candidate, ...(change ? { change } : {}), source: label, created });
       if (result.ok) return { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
       failures = result.failures;

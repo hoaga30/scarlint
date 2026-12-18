@@ -3,11 +3,17 @@
 Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Version 0.1.0 is on npm (2026-12-18). The design is in `design.md`.
 
 ## Verified
-- 63 automated tests pass on Windows with Node 26. CI passed on Linux, macOS and Windows with Node 20 and 24. macOS jobs sometimes fail because GitHub has no free machine; rerun them.
+- 64 automated tests pass on Windows with Node 26. CI passed on Linux, macOS and Windows with Node 20 and 24. macOS jobs sometimes fail because GitHub has no free machine; rerun them.
 - Security review in three parts by two different AIs. The confirmed gaps are fixed with tests: `files` globs were ignored by `check --staged`, `-diff` attributes, renames and unreadable files passed silently, rule folders could point outside the repo, and an agent could be picked up from the project's `node_modules/.bin`.
 - Trial by an AI that only had the README. It hit the `files` glob bug on its own. Replaying that scenario on the fixed build blocks the commit.
 - The edit hook works in a live Claude Code session. It also works in a live Codex session (0.179.0): the finding reached the agent right after its edit.
 - Final build, real agents, four fixes in a sample repo: three rules (Codex 25 s, Grok 92 s and 104 s, all on the first attempt) and one correct refusal (12 s). Two of the rules each found one more real occurrence.
+
+## Trial on real projects (2026-12-18, local branch `dev`)
+- Full `check` with five rules: 0.3 to 1.3 s on hono, excalidraw, httpx, django and vite (up to 3,000 source files).
+- `check --staged` started one Git process per file: 44 s for 681 staged files in django. Running eight at once and skipping unsupported files brings it to 8 s.
+- `learn` on real fix commits: API and convention changes become usable rules; most logic fixes are refused, correctly. Some rules only guarded the one function or file that was just fixed. The prompt now refuses those, and without a description a rule whose `files` has no glob is rejected. In the 19-commit rerun none of the earlier pinned rules came back.
+- This repository uses scarlint itself. Build first, because the hooks run `dist/`.
 
 ## Known limits, not fixed
 - An uncommitted edit to `sgconfig.yml` or a rule file changes what the pre-commit check enforces.

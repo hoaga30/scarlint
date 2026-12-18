@@ -104,6 +104,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       });
       if (result.kind === "not_expressible") {
         console.log(sanitizeTerminal(`${result.reason}\n${result.fallback.kind}: ${result.fallback.suggestion}`));
+        if (!positionals.length) console.log('To ban the pattern anyway, describe it: scarlint learn "what to write instead of what".');
         return 4;
       }
       if (result.kind === "failed") {

@@ -1,0 +1,15 @@
+id: no-child-process-shell
+valid:
+  - "spawn(program, [fileName], { shell: false });"
+  - "const output = cp.execFileSync(program, args, { encoding: 'utf8' });"
+  - const match = /hello/.exec(text);
+  - "schedule({ shell: true });"
+  - "spawn(program, args, { shell: false, env: { shell: '/bin/sh' } });"
+invalid:
+  - "spawn(program, [fileName], { shell: true });"
+  - "const result = childProcess.spawnSync(tool, args, { cwd: workDir, 'shell':
+    '/bin/bash' });"
+  - "returnOutput(require('node:child_process').execFile(file, ['--version'], {
+    shell: `/bin/sh` }, callback));"
+  - const result = () => exec(aiOutput);
+  - "const output = cp.execSync(command, { encoding: 'utf8' });"

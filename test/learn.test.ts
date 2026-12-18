@@ -118,3 +118,25 @@ test("learn refuses empty input and reports a diff error before asking an agent 
   await assert.rejects(learn({ ...opts, description: " " }, deps), /description/);
   await assert.rejects(learn({ ...opts, source: { kind: "auto" } }, deps), /HEAD/);
 });
+
+test("learn from a diff refuses a rule pinned to single files, unless the user described the mistake", async (t) => {
+  const { root, opts } = await fixture(t);
+  await writeFile(join(root, "a.ts"), "bad();\n");
+  await git(root, ["add", "a.ts"]);
+  await git(root, ["commit", "-m", "before"]);
+  await writeFile(join(root, "a.ts"), "good();\n");
+  const reply = (files: string) => JSON.stringify({
+    ...candidate, candidate: { ...candidate.candidate, ruleYaml: `${candidate.candidate.ruleYaml}files: ["${files}"]\n` },
+  });
+  const prompts: string[] = [];
+  const source = { kind: "worktree" } as const;
+  const result = await learn({ ...opts, source, description: "" }, { agent: fake((prompt) => {
+    prompts.push(prompt);
+    return prompts.length === 1 ? reply("a.ts") : reply("**/*.ts");
+  }) });
+  assert.equal(result.kind, "accepted", JSON.stringify(result));
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1]!, /files names only single files/);
+  const described = await learn({ ...opts, source }, { agent: fake(() => reply("a.ts")) });
+  assert.equal(described.kind, "accepted", JSON.stringify(described));
+});

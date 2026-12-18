@@ -1,0 +1,4 @@
+ruleDirs:
+  - .scarlint/rules
+testConfigs:
+  - testDir: .scarlint/tests

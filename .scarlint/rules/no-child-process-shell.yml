@@ -1,0 +1,75 @@
+id: no-child-process-shell
+language: TypeScript
+severity: error
+message: Use spawn, spawnSync, execFile, or execFileSync with an argument array
+  and shell set to false.
+rule:
+  kind: call_expression
+  any:
+    - has:
+        field: function
+        regex: ^(?:(?:childProcess|child_process|cp|require\(\s*["'](?:node:)?child_process["']\s*\))\s*(?:\.|\?\.)\s*)?(?:exec|execSync)$
+    - all:
+        - has:
+            field: function
+            regex: ^(?:(?:childProcess|child_process|cp|require\(\s*["'](?:node:)?child_process["']\s*\))\s*(?:\.|\?\.)\s*)?(?:spawn|spawnSync|execFile|execFileSync)$
+        - has:
+            field: arguments
+            kind: arguments
+            has:
+              kind: object
+              has:
+                kind: pair
+                all:
+                  - has:
+                      field: key
+                      regex: ^(?:shell|"shell"|'shell')$
+                  - has:
+                      field: value
+                      any:
+                        - kind: "true"
+                        - kind: string
+                        - kind: template_string
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: description
+    verified: examples
+---
+id: no-child-process-shell-js
+language: JavaScript
+severity: error
+message: Use spawn, spawnSync, execFile, or execFileSync with an argument array
+  and shell set to false.
+rule:
+  kind: call_expression
+  any:
+    - has:
+        field: function
+        regex: ^(?:(?:childProcess|child_process|cp|require\(\s*["'](?:node:)?child_process["']\s*\))\s*(?:\.|\?\.)\s*)?(?:exec|execSync)$
+    - all:
+        - has:
+            field: function
+            regex: ^(?:(?:childProcess|child_process|cp|require\(\s*["'](?:node:)?child_process["']\s*\))\s*(?:\.|\?\.)\s*)?(?:spawn|spawnSync|execFile|execFileSync)$
+        - has:
+            field: arguments
+            kind: arguments
+            has:
+              kind: object
+              has:
+                kind: pair
+                all:
+                  - has:
+                      field: key
+                      regex: ^(?:shell|"shell"|'shell')$
+                  - has:
+                      field: value
+                      any:
+                        - kind: "true"
+                        - kind: string
+                        - kind: template_string
+metadata:
+  scarlint:
+    created: 2026-12-18
+    source: description
+    verified: examples

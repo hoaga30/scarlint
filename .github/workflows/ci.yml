@@ -20,3 +20,5 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
+      - run: node dist/src/cli.js test
+      - run: node dist/src/cli.js check
