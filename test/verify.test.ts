@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -176,5 +176,27 @@ test("verify rejects traversal and cleans temporary directories even on failure"
   } finally {
     if (previous === undefined) delete process.env[key];
     else process.env[key] = previous;
+  }
+});
+
+test("unscoped in-place scan agrees with snapshot and skips outside symlinks", async (t) => {
+  const opts = await repository(t, { "live.ts": "legacy(1);", "good.ts": "modern(1);", "sgconfig.yml": "languageGlobs: {Python: ['*.ts']}\nruleDirs: [missing]\n" });
+  const outside = await mkdtemp(join(tmpdir(), "scarlint outside "));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(join(outside, "outside.ts"), "legacy(2);");
+  try {
+    await symlink(join(outside, "outside.ts"), join(opts.root, "link.ts"), "file");
+  } catch (error) {
+    if (!["EPERM", "EACCES", "ENOSYS", "ENOTSUP"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    t.diagnostic("Platform refuses symlinks");
+  }
+  const live = await verify(opts);
+  const copy = await verify({ ...opts, candidate: { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['**/*.ts']\n" } });
+  assert.equal(live.ok, true, JSON.stringify(live));
+  assert.equal(copy.ok, true, JSON.stringify(copy));
+  if (live.ok && copy.ok) {
+    assert.deepEqual(live.accepted.existing, copy.accepted.existing);
+    assert.deepEqual(live.accepted.existing.map(({ file }) => file), ["live.ts"]);
+    assert.equal(live.accepted.filesScanned, 2);
   }
 });

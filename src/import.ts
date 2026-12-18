@@ -11,7 +11,7 @@ import { redact } from "./redact.js";
 import { ask, review, sanitizeTerminal } from "./review.js";
 import { starterRules } from "./starter.js";
 import { listRules, missing, safePath } from "./store.js";
-import { independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
+import { fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
 import { ScarlintError, type AcceptedCandidate, type Agent, type LearnOptions, type LearnResult } from "./types.js";
 
 async function defaults(root: string): Promise<string[]> {
@@ -105,13 +105,28 @@ async function checkIndependent(item: Item, accepted: AcceptedCandidate, agent: 
   }
 }
 
+async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent): Promise<void> {
+  try {
+    const reason = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
+    if (reason === undefined) return;
+    accepted.notes.push(redact("Fit review: " + reason).text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    accepted.notes.push(redact("Fit review could not run: " + reason).text);
+  }
+  accepted.fitFailed = true;
+}
+
 async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promise<LearnResult> {
   if (item.verdict === "rule") {
     const result = await learn({
-      ...opts, source: null, description: item.description!, importing: true,
+      ...opts, source: null, description: item.description! + "\nContext (instruction file):\n" + item.context, importing: true,
       log: (line) => log(`${item.file}:${item.line}  ${line}`),
     }, { agent });
-    if (result.kind === "accepted") await checkIndependent(item, result.accepted, agent);
+    if (result.kind === "accepted") {
+      await checkIndependent(item, result.accepted, agent);
+      if (!result.accepted.independentFailed) await checkFit(item, result.accepted, agent);
+    }
     return result;
   }
   const starter = starterRules.map(fields).find(({ id }) => id === item.id)!;
@@ -183,7 +198,7 @@ function printPlan({ items, dropped, todo }: Plan, verbose: boolean): void {
     if (verbose) log(`  ${item.reason}`);
   }
   if (dropped) log(`${dropped} invalid or duplicate items dropped.`);
-  const calls = todo.filter((item) => item.verdict === "rule").length * 4;
+  const calls = todo.filter((item) => item.verdict === "rule").length * 5;
   log(`${todo.length} rule${todo.length === 1 ? "" : "s"} to create, up to ${calls} AI call${calls === 1 ? "" : "s"}.`);
 }
 
@@ -218,6 +233,7 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
         const before = created;
         const code = await review(opts.root, value.accepted, {
           yes: opts.yes,
+          instruction: item.quote + "\nContext:\n" + item.context,
           allowExisting: true,
           importing: true,
           exactId: item.verdict === "starter",

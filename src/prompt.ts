@@ -83,9 +83,8 @@ ${block("FAILURES", previous.failures.join("\n"))}` : ""}
 `;
 };
 
-const jsonError = () => new ScarlintError("Return exactly one valid JSON object with a decision and the required fields.");
-
-export function extract(raw: string): unknown {
+export function extract(raw: string, errorMessage = "Return exactly one valid JSON object with a decision and the required fields."): unknown {
+  const jsonError = () => new ScarlintError(errorMessage);
   const text = raw.trim();
   try {
     return JSON.parse(text);

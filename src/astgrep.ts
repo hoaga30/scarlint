@@ -123,7 +123,7 @@ export async function scan(cwd: string, target: Target, paths: string[]): Promis
   return scanPrepared(cwd, target, unique);
 }
 
-/** Scan files already validated while preparing a verification snapshot. */
+/** Scan files already validated for verification. */
 export async function scanPrepared(cwd: string, target: Target, paths: string[]): Promise<Finding[]> {
   if (!paths.length) return [];
   const args = [

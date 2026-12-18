@@ -215,7 +215,7 @@ async function checkDiff(work: string, files: ChangedFile[], rules: string, fail
   }
 }
 
-async function liveFiles(root: string, paths: string[], dest: string, notes: string[], onRead: (path: string, bytes: Buffer) => void): Promise<string[]> {
+async function liveFiles(root: string, paths: string[], dest: string | undefined, notes: string[], onRead: (path: string, bytes: Buffer) => void): Promise<string[]> {
   const canonicalRoot = await realpath(root);
   const files: string[] = [];
   const directories = new Map<string, Promise<unknown>>();
@@ -235,6 +235,7 @@ async function liveFiles(root: string, paths: string[], dest: string, notes: str
       return;
     }
     if (!bytes) return;
+    if (!dest) return { path, bytes };
     const file = join(dest, path);
     const directory = dirname(file);
     let ready = directories.get(directory);
@@ -381,8 +382,8 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
     }
     try {
       const scannedLanguages = new Set(documents.map(({ language }) => language));
-      const snapshot = join(work, "worktree");
-      await mkdir(snapshot);
+      const snapshot = change || rule.files || rule.ignores ? join(work, "worktree") : undefined;
+      if (snapshot) await mkdir(snapshot);
       const hunks = new Map<string, Hunk[]>();
       const changed = new Map(change?.files.map((file) => [file.path, file]));
       const eligible = project.filter((path) => scannedLanguages.has(languageOf(path)!));
@@ -394,7 +395,7 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
       });
       const scanPaths = paths;
       filesScanned = scanPaths.length;
-      existing = (await scanPrepared(snapshot, { config: await isolatedConfig(snapshot, rules) }, scanPaths)).filter((finding) =>
+      existing = (await scanPrepared(snapshot ?? root, { config: await isolatedConfig(snapshot ?? work, rules) }, scanPaths)).filter((finding) =>
         !touches(finding, hunks.get(finding.file) ?? [], "new"),
       ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
       if (existing.length > maxExisting) {

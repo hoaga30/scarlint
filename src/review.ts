@@ -123,13 +123,14 @@ async function pending(root: string, accepted: AcceptedCandidate, exactId = fals
 }
 
 export async function review(
-  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet; importing?: boolean; exactId?: boolean; onSave?: (id: string) => void },
+  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet; importing?: boolean; instruction?: string; exactId?: boolean; onSave?: (id: string) => void },
 ): Promise<number> {
   let accepted = initial;
   for (;;) {
+    if (options.instruction) console.log(sanitizeTerminal(options.instruction));
     show(accepted);
     if (options.yes) {
-      if (options.importing && (accepted.independentFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId);
+      if (options.importing && (accepted.independentFailed || accepted.fitFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId);
       if (accepted.existing.length && !options.allowExisting) {
         throw new ScarlintError("Existing matches require --allow-existing with --yes.");
       }

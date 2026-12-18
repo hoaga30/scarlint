@@ -2,6 +2,7 @@
 
 ## 0.3.0 (unreleased)
 
+- Import includes instruction context in rule generation and checks, and queues candidates that fail final fit review. Verification scans validated files in place for unscoped rules without a diff.
 - Import independently checks generated rules, filters starters by language, preserves queued starter variants, and reports pending (3) or failed (5) outcomes.
 - Avoid full-text discovery scans during verification; redact URL passwords.
 - Add `scarlint import` to triage instruction files and create verified rules, with a plan and review for existing matches.

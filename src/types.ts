@@ -102,6 +102,7 @@ export interface AcceptedCandidate {
   scanMs: number;
   notes: string[];
   independentFailed?: boolean;
+  fitFailed?: boolean;
 }
 
 export type VerifyResult =

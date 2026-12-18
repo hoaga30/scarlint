@@ -44,13 +44,13 @@ test("import retries triage, guards data, plans without yes, saves and queues wi
   }) }), 0);
   assert.equal(calls, 2);
   await assert.rejects(readFile(join(root, ".scarlint/rules/no-bad.yml")), { code: "ENOENT" });
-  const agent = fake((prompt) => prompt.includes("_BEGIN_FILES>>>") ? reply([rule]) : prompt.includes("_BEGIN_SENTENCE>>>") ? independent : candidate);
+  const agent = fake((prompt) => prompt.includes("_BEGIN_FILES>>>") ? reply([rule]) : prompt.includes("_BEGIN_SENTENCE>>>") ? independent : prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : candidate);
   assert.equal(await importRules({ ...opts, yes: true }, { agent }), 0);
   assert.match(await readFile(join(root, ".scarlint/rules/no-bad.yml"), "utf8"), /source: import/);
   await writeFile(join(root, "source.ts"), "bad();\n".repeat(11));
   const broken = { ...rule, quote: "Never call broken", line: 3, description: "Never call broken in any file" };
   const starter = { ...entry(2, "starter", { id: "no-eval" }), line: 4 };
-  assert.equal(await importRules({ ...opts, yes: true }, { agent: fake((prompt) => prompt.includes("_BEGIN_FILES>>>") ? reply([broken, rule, starter]) : prompt.includes("Never call broken in any file") ? "bad JSON" : prompt.includes("_BEGIN_SENTENCE>>>") ? independent : candidate) }), 5);
+  assert.equal(await importRules({ ...opts, yes: true }, { agent: fake((prompt) => prompt.includes("_BEGIN_FILES>>>") ? reply([broken, rule, starter]) : prompt.includes("Never call broken in any file") ? "bad JSON" : prompt.includes("_BEGIN_SENTENCE>>>") ? independent : prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : candidate) }), 5);
   assert.match(await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8"), /source: import/);
   assert.match(await readFile(join(root, ".scarlint/rules/no-eval.yml"), "utf8"), /source: import/);
 });
@@ -95,7 +95,7 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
   assert.match(output[4]!, /clear\.\.\.$/);
-  assert.ok(output.includes("2 rules to create, up to 4 AI calls."));
+  assert.ok(output.includes("2 rules to create, up to 5 AI calls."));
   assert.ok(!output.some((line) => line.includes("Convention") || line.includes("dropped")));
   output.length = 0;
   assert.equal(await importRules({ ...opts, verbose: true }, { agent }), 0);
@@ -149,7 +149,7 @@ test("instruction size and missing default parent", async (t) => {
 test("triage retains distinct rules sharing one quote", () => {
   const second = { ...rule, description: "Ban interfaces in every file" };
   const result = parseTriage(reply([rule, second, rule]), files, [], []);
-  assert.deepEqual(result.items, [rule, second]);
+  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second]);
   assert.equal(result.dropped, 1);
 });
 
@@ -189,5 +189,42 @@ test("queued starter preserves exact ids and all variants; catalog includes lang
   for (const id of ids) {
     const savedTest = parse(await readFile(join(root, ".scarlint/tests", `${id}-test.yml`), "utf8"));
     assert.equal(savedTest.id, id);
+  }
+});
+
+test("triage context uses corrected line and nearest heading", () => {
+  const lines = ["# Old", "old", "## Scope", "far", "before 1", "before 2", "before 3", "Avoid bad calls", "after 1", "after 2", "after 3", "far"];
+  const result = parseTriage(reply([rule]), [{ file: "AGENTS.md", lines }], [], []);
+  assert.equal(result.items[0]!.line, 8);
+  assert.equal(result.items[0]!.context, ["## Scope", ...lines.slice(4, 11)].join("\n"));
+});
+
+test("fit review saves only fitting rules", async (t) => {
+  for (const answer of ['{"fits":true}', '{"fits":false,"reason":"Too broad"}', "invalid"]) {
+    const root = await mkdtemp(join(tmpdir(), "scarlint fit "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await git(root, ["init"]);
+    await writeFile(join(root, "AGENTS.md"), "# Scope\nAvoid bad calls\nOnly direct calls");
+    await writeFile(join(root, "source.ts"), "bad();");
+    const agent = fake((prompt) => {
+      if (prompt.includes("_BEGIN_FILES>>>")) return reply([rule]);
+      assert.match(prompt, /# Scope/);
+      if (prompt.includes("_BEGIN_SENTENCE>>>")) return independent;
+      if (prompt.includes("_BEGIN_FIT>>>")) {
+        assert.match(prompt, /pattern: bad\(\)/);
+        assert.match(prompt, /"text":"bad\(\)"/);
+        return answer;
+      }
+      assert.match(prompt, /Context/);
+      return candidate;
+    });
+    const fits = answer.includes("true");
+    assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), fits ? 0 : 3);
+    if (!fits) {
+      const pending = await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8");
+      assert.match(pending, /fitFailed/);
+      assert.match(pending, answer === "invalid" ? /Invalid fit review reply/ : /Too broad/);
+      await assert.rejects(readFile(join(root, ".scarlint/rules/no-bad.yml")), { code: "ENOENT" });
+    }
   }
 });
