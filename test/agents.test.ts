@@ -79,7 +79,7 @@ test("agent auto-detection uses PATH order by agent name, with explicit override
   const grok = await ask("grok");
   assert.equal(grok.entries.length, 1);
   assert.deepEqual(grok.args, ["--prompt-file", grok.args[1], "--tools", "", "--no-memory", "--no-subagents",
-    "--disable-web-search", "--output-format", "plain"]);
+    "--disable-web-search", "--effort", "low", "--output-format", "plain"]);
   process.env.SCARLINT_AGENT_CMD = JSON.stringify([process.execPath, "-e", "console.log('custom')"]);
   const override = await resolveAgent("auto", 10_000);
   assert.equal(override.name, "custom");

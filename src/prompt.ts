@@ -8,7 +8,7 @@ const typescript = {
     ruleYaml: [
       "id: explicit-parse-int-radix",
       "language: TypeScript",
-      "severity: warning",
+      "severity: error",
       "message: Pass an explicit radix to parseInt.",
       "rule:",
       "  pattern: parseInt($VALUE)",
@@ -27,7 +27,7 @@ const python = {
     ruleYaml: [
       "id: no-naive-utc-now",
       "language: Python",
-      "severity: warning",
+      "severity: error",
       "message: Use a timezone-aware UTC datetime.",
       "rule:",
       "  pattern: datetime.datetime.utcnow()",
@@ -48,14 +48,14 @@ export const buildPrompt: BuildPrompt = ({ diff, description, commitMessage, lan
   const block = (name: string, value: string) => `<<<${marker}_BEGIN_${name}>>>\n${value}\n<<<${marker}_END_${name}>>>`;
   return `Turn one recurring mistake into one single-file ast-grep rule.
 
-Triage first. Decide whether a syntax tree can distinguish the mistake from the correct code in one file. Return not_expressible for logic errors, race conditions, cross-file behavior, or type-dependent mistakes when the distinguishing fact needs that information. Do not guess a syntactic proxy. Give the reason and a concrete fallback: unit_test for behavior, type_check for types, or agents_md for a line to add to AGENTS.md.
+Triage first. Decide whether a syntax tree can distinguish the mistake from the correct code in one file. Return not_expressible for logic errors, race conditions, cross-file behavior, or type-dependent mistakes when the distinguishing fact needs that information. A mistake is expressible when the faulty shape has a replacement that is always safe (pass a timeout, copy before an in-place sort), even if a few matches would have been harmless: the project wants the safe form everywhere, and a repository scan rejects noisy rules. If the description asks to ban a construct, follow it. It is not expressible when correct code has the same shape as the mistake, such as a wrong constant, comparison or condition. Give the reason and a concrete fallback: unit_test for behavior, type_check for types, or agents_md for a line to add to AGENTS.md.
 
-For an expressible mistake, match the smallest syntax fragment that identifies it. Use $A for an expression or node whose spelling varies, $_ for an anonymous single-node match, and $$$ARGS for zero or more nodes such as arguments. Reuse a named metavariable when two positions must match the same code. Keep a literal name when it identifies the API being misused. Avoid copying unrelated names, constants or surrounding code from the diff.
+For an expressible mistake, match the smallest syntax fragment that identifies it. Use $A for an expression or node whose spelling varies, $_ for an anonymous single-node match, and $$$ARGS for zero or more nodes such as arguments. Reuse a named metavariable when two positions must match the same code. Keep a literal name when it identifies the API being misused. When sibling APIs share exactly the same mistake and fix (requests.get, requests.post, requests.put), cover them together with any, or with a metavariable plus a regex constraint. Avoid copying unrelated names, constants or surrounding code from the diff.
 Use kind to constrain a node type, inside for required ancestor context, has for a required descendant, and not for a specific exclusion shown by a near miss. Set stopBy: end on an inside or has rule when the relationship can span multiple levels. Every pattern must be valid standalone code in the selected language, including its syntactic context when needed.
 
 Choose a primary language from the relevant input languages: ${languages.join(", ") || "TypeScript, Tsx, JavaScript, Python"}.
 Write one YAML document. Allowed top-level keys: id, language, severity, message, note, rule, constraints, utils, files, ignores, metadata.
-Include id (3-60 lowercase letters, digits or hyphens, starting with a letter), language, severity (error or warning), message (10-300 characters) and rule (a mapping). No fix, rewriters, transform, url, YAML anchors, aliases or custom tags.
+Include id (3-60 lowercase letters, digits or hyphens, starting with a letter), language, severity (error or warning), message (10-300 characters, telling the reader what to write instead) and rule (a mapping). Use severity error, because only errors block a commit. Use warning only if the description asks for advice. No fix, rewriters, transform, url, YAML anchors, aliases or custom tags.
 
 Supply 2-5 invalid examples that must match, including some unlike the removed code in the diff. Vary expressions and surrounding code. Supply 2-5 valid examples that must pass, including near misses and the corrected code. Use distinct executable or parseable snippets, each at most 2000 characters. Use placeholders for secrets.
 

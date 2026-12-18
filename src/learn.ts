@@ -28,6 +28,7 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
   let previous: Parameters<BuildPrompt>[0]["previous"];
   let failures: string[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
+    log(`Asking ${agent.name} for a rule (attempt ${attempt + 1} of 3, waiting up to ${Math.round(timeoutMs / 1000)} s)...`);
     const raw = await agent.ask(buildPrompt({ ...input, ...(previous ? { previous } : {}) }));
     let reply: AgentReply | undefined;
     try {
@@ -44,6 +45,7 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
       if (result.ok) return { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
       failures = result.failures;
     }
+    log(`Attempt ${attempt + 1} rejected by ${failures.length === 1 ? "1 check" : `${failures.length} checks`}.`);
     previous = { reply: safe(raw), failures: failures.map(safe) };
   }
   return { kind: "failed", failures };

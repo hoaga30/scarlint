@@ -201,7 +201,7 @@ function agent(name: AgentName, program: string, customArgs: string[], timeoutMs
           case "grok": {
             const promptFile = join(cwd, "prompt.txt");
             await writeFile(promptFile, prompt, { mode: 0o600 });
-            args = ["--prompt-file", promptFile, "--tools", "", "--no-memory", "--no-subagents", "--disable-web-search", "--output-format", "plain"];
+            args = ["--prompt-file", promptFile, "--tools", "", "--no-memory", "--no-subagents", "--disable-web-search", "--effort", "low", "--output-format", "plain"];
             input = "";
             break;
           }

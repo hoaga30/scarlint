@@ -65,7 +65,7 @@ Exit codes: 0 ok, 1 findings or runtime error, 2 usage error (and hook findings)
 - Run in a fresh empty temp dir, so the agent does not load the repo. The diff is untrusted text, so tools are off or read-only:
   - claude: `-p --safe-mode --tools "" --output-format text --no-session-persistence`, prompt on stdin
   - codex: `exec --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config -o <file> -`, prompt on stdin, answer from `<file>`
-  - grok: `--prompt-file <file> --tools "" --no-memory --no-subagents --disable-web-search --output-format plain`
+  - grok: `--prompt-file <file> --tools "" --no-memory --no-subagents --disable-web-search --effort low --output-format plain` (default effort took over 3 minutes per prompt)
 - Timeout 180 s (`--timeout`); kill the process tree. Cap output at 1 MB.
 - Windows: find the program on PATH ourselves, skipping relative entries and the current directory. Node cannot spawn `.cmd` without a shell, so for an npm `.cmd` shim run `cmd.exe /d /s /c` with `windowsVerbatimArguments`, each argument quoted, rejecting any argument containing `" % ! ^ & | < >` or a newline.
 - Reply: one JSON object, optionally in a code fence or with prose around it.

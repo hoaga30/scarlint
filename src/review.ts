@@ -113,7 +113,7 @@ async function pending(root: string, accepted: AcceptedCandidate): Promise<numbe
     const id = index === 1 ? accepted.id : `${accepted.id}-${index}`;
     try {
       await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify(accepted, null, 2) + "\n", true);
-      console.log(`scarlint accept ${id}`);
+      console.log(`Not installed yet. Review the rule above, then run: npx scarlint accept ${id}`);
       return 3;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
