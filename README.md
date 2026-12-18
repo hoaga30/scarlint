@@ -1,0 +1,95 @@
+# scarlint
+
+Turn AI coding mistakes into repo-verified ast-grep rules so agents never repeat them.
+
+[Tiếng Việt](README.vi.md)
+
+## Before and after
+
+You wrote “Use the project logger instead of `console.log`” in `CLAUDE.md`. The agent still added `console.log(result)`. After you fix it, scarlint can turn the mistake into a rule that blocks commits when the same pattern appears on staged lines.
+
+```yaml
+id: no-console-log
+language: TypeScript
+severity: error
+message: Use the project logger.
+rule:
+  pattern: console.log($$$ARGS)
+```
+
+`scarlint check` prints the path, line, column, severity, and rule ID, then the message on the next line.
+
+```text
+src/report.ts:12:3  error  no-console-log
+Use the project logger.
+```
+
+## Quick start
+
+Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. scarlint learns single-file rules for TypeScript (including TSX), JavaScript (including JSX), and Python.
+
+1. Install scarlint with `npm install -D scarlint` once it is published.
+2. Run `npx scarlint init --agent claude,codex` in your project. In Codex, use `/hooks` to trust the hook.
+3. Fix a mistake the agent made. Leave the fix in your working tree or make it the latest commit.
+4. Run `npx scarlint learn`. Review the rule and existing matches. Press `y` to save, `n` to discard, or `e` to edit and recheck the rule.
+
+The package is not on npm yet. In a clone of scarlint, run `npm ci`, `npm run build`, and `npm pack`. In your project, install the resulting tarball with `npm install -D "/path/to/scarlint-0.1.0.tgz"`, then start at step 2.
+
+By default, `learn` uses the working tree diff against `HEAD` if the working tree is dirty, or the `HEAD` commit otherwise. It prints the source it chose. It skips new files with no earlier version. Use `--no-diff` with a description to learn from examples alone.
+
+## How a rule is verified
+
+- Check the YAML structure, rule fields, and language. Reject rewrites and known secret patterns in the rule or examples.
+- Require at least two distinct examples that should match and two that should pass without a match. With a diff, at least one matching example must differ from every removed block after whitespace is normalized. ast-grep must pass the example tests.
+- Try variants for other JavaScript-family dialects present in tracked files. Keep only variants that parse and pass the examples. The primary rule must pass.
+- With a diff, require a match touching the old change and no match touching the new change. For an insertion, check the lines around the insertion point in the old file and require that the match disappears.
+- Scan the current working tree. More than 10 matches outside the change rejects the candidate. Show any remaining existing matches for review.
+
+The AI can revise a failed candidate using the check failures, up to three total attempts. A rule is saved only after verification and approval, either at review or through an explicit command.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select Claude Code, Codex, or both for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
+| `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
+| `check [paths...] [--json]` or `check --staged [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index. Print findings, including warnings. `--json` prints a JSON array. |
+| `test` | Run ast-grep rule tests with snapshot tests skipped. |
+| `list` | Show rule ID, language, severity, creation date, source, and local hit count. |
+| `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches before saving it. |
+| `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
+| `hook claude` or `hook codex` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
+| `--help`, `<command> --help`, `--version` | Show usage, command help, or version. `-h` also shows help. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Completed. For `check`, there were no error-level findings. |
+| `1` | Error-level findings from `check`, failed rule tests, or a runtime error. An internal or input error in a hook is non-blocking. |
+| `2` | Invalid usage, or findings from an agent hook. |
+| `3` | Candidate saved for later review. |
+| `4` | The mistake cannot be expressed as a rule. |
+| `5` | `learn` could not verify a rule after three attempts, or `accept` could not reverify the candidate. |
+
+## Limits
+
+Rules match code structure in one file at a time. They cannot follow relationships across files, reason about types, prove program logic, or detect races that depend on timing. When `learn` classifies a mistake as unsuitable, it prints the reason, suggests a unit test, a type check, or a note for `AGENTS.md`, and saves no rule.
+
+## Privacy and safety
+
+`learn` filters likely secrets from the diff, your description, and the commit message when available, then sends them to the selected AI CLI. It also sends verification failures on retries. Redaction is best effort. Automatic selection tries Claude Code, Codex, then Grok. You can also select your own CLI with `--agent custom` and set `SCARLINT_AGENT_CMD` to a JSON array containing the command and its arguments.
+
+The built-in AI CLIs run in a temporary directory, with tools disabled or read-only. scarlint has no telemetry and requires no API keys of its own. Rules are YAML data, with no executable scripts or automatic fixes.
+
+## Keep the rules without scarlint
+
+Keep `sgconfig.yml`, `.scarlint/rules/`, and `.scarlint/tests/`. They are plain ast-grep files. Run `ast-grep scan` and `ast-grep test --skip-snapshot-tests` from the repository root. To remove scarlint, remove its dependency, its entries in the Git and agent hooks, and the GitHub Actions workflow it created if you enabled it.
+
+## Alternatives
+
+- Taskless CLI is another option for checking changes in an AI coding workflow.
+- Semgrep scans code with its own rule format and rule catalog.
+- Write ast-grep rules by hand if you want to define patterns and examples directly.
+
+## License and status
+
+[MIT](LICENSE). Early v0.1.

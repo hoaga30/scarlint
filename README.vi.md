@@ -1,0 +1,95 @@
+# scarlint
+
+Biến lỗi do trợ lý AI viết mã gây ra thành quy tắc ast-grep đã được kiểm chứng trên dự án để trợ lý tránh lặp lại lỗi.
+
+[English](README.md)
+
+## Trước và sau
+
+Bạn đã ghi trong `CLAUDE.md` rằng hãy dùng bộ ghi nhật ký của dự án thay cho `console.log`. Trợ lý AI vẫn thêm `console.log(result)`. Sau khi bạn sửa, scarlint có thể biến lỗi này thành quy tắc chặn commit nếu mẫu đó xuất hiện trên những dòng đã được đưa vào danh sách chuẩn bị commit.
+
+```yaml
+id: no-console-log
+language: TypeScript
+severity: error
+message: Use the project logger.
+rule:
+  pattern: console.log($$$ARGS)
+```
+
+`scarlint check` in đường dẫn, số dòng, số cột, mức độ và mã quy tắc. Thông báo nằm ở dòng tiếp theo.
+
+```text
+src/report.ts:12:3  error  no-console-log
+Use the project logger.
+```
+
+## Bắt đầu nhanh
+
+Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI chạy được trên dòng lệnh để dùng `learn`. scarlint học quy tắc kiểm tra từng tệp TypeScript (gồm TSX), JavaScript (gồm JSX) và Python.
+
+1. Khi scarlint được phát hành lên npm, cài bằng `npm install -D scarlint`.
+2. Chạy `npx scarlint init --agent claude,codex` trong dự án. Trong Codex, dùng `/hooks` để xác nhận tin cậy lệnh kiểm tra.
+3. Sửa một lỗi do trợ lý AI gây ra. Để phần sửa trong thư mục làm việc hoặc lưu vào commit mới nhất.
+4. Chạy `npx scarlint learn`. Xem quy tắc và các chỗ đã khớp trong dự án. Nhấn `y` để lưu, `n` để bỏ qua, hoặc `e` để sửa quy tắc rồi kiểm tra lại.
+
+Gói này chưa có trên npm. Trong bản sao mã nguồn scarlint, chạy `npm ci`, `npm run build` và `npm pack`. Trong dự án của bạn, cài gói vừa tạo bằng `npm install -D "/đường/dẫn/đến/scarlint-0.1.0.tgz"` rồi làm tiếp từ bước 2.
+
+Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việc so với `HEAD` nếu có thay đổi. Nếu thư mục làm việc sạch, lệnh dùng commit `HEAD`. Lệnh in ra nguồn đã chọn và bỏ qua tệp mới chưa có phiên bản trước đó. Dùng `--no-diff` kèm mô tả nếu muốn kiểm chứng quy tắc chỉ bằng ví dụ.
+
+## Cách scarlint kiểm chứng quy tắc
+
+- Kiểm tra cấu trúc YAML, các trường của quy tắc và ngôn ngữ. Loại đề xuất nếu quy tắc có lệnh tự sửa mã, hoặc nếu quy tắc hay ví dụ chứa dữ liệu có dạng thông tin bí mật đã biết.
+- Dùng ít nhất hai ví dụ khác nhau mà quy tắc phải phát hiện và hai ví dụ khác nhau mà quy tắc phải bỏ qua. Khi có phần thay đổi, scarlint chuẩn hóa khoảng trắng rồi kiểm tra xem có ít nhất một ví dụ thuộc nhóm cần phát hiện khác với mọi đoạn mã đã xóa hay không. Các ví dụ phải vượt qua bài kiểm tra của ast-grep.
+- Thử tạo biến thể cho những dạng JavaScript hoặc TypeScript khác có trong các tệp được Git theo dõi. Chỉ giữ biến thể đọc được và vượt qua bài kiểm tra ví dụ. Quy tắc chính phải vượt qua kiểm tra.
+- Khi có phần thay đổi, quy tắc phải khớp ở vùng thay đổi trong mã cũ và không được khớp ở vùng thay đổi trong mã mới. Nếu chỉ chèn thêm mã, scarlint kiểm tra các dòng quanh chỗ chèn trong tệp cũ và yêu cầu chỗ khớp phải biến mất trong tệp mới.
+- Quét thư mục làm việc hiện tại. Nếu có hơn 10 chỗ khớp ngoài vùng thay đổi, scarlint loại quy tắc đề xuất. Các chỗ khớp còn lại được hiển thị để bạn xem.
+
+AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với tổng cộng tối đa ba lần thử. Quy tắc chỉ được lưu khi đã qua kiểm tra và bạn đồng ý trên màn hình xem lại hoặc bằng lệnh.
+
+## Các lệnh
+
+| Lệnh | Công dụng |
+| --- | --- |
+| `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn Claude Code, Codex hoặc cả hai để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
+| `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
+| `check [paths...] [--json]` hoặc `check --staged [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
+| `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
+| `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần phát hiện trên máy này. |
+| `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ và quét dự án hiện tại trước khi lưu một đề xuất. |
+| `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
+| `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
+| `--help`, `<command> --help`, `--version` | Xem cách dùng, trợ giúp cho từng lệnh hoặc phiên bản. `-h` cũng mở trợ giúp. |
+
+| Mã thoát | Ý nghĩa |
+| --- | --- |
+| `0` | Lệnh đã hoàn tất. Với `check`, không có kết quả ở mức lỗi. |
+| `1` | `check` phát hiện lỗi, bài kiểm tra quy tắc thất bại hoặc có lỗi khi chạy. Nếu lệnh kiểm tra của trợ lý gặp lỗi nội bộ hoặc lỗi đầu vào thì trợ lý vẫn có thể tiếp tục. |
+| `2` | Dùng sai lệnh hoặc lệnh kiểm tra của trợ lý tìm thấy chỗ khớp. |
+| `3` | Đã lưu đề xuất để xem lại sau. |
+| `4` | Không thể diễn đạt lỗi bằng quy tắc. |
+| `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, hoặc `accept` không kiểm chứng lại được đề xuất. |
+
+## Giới hạn
+
+Quy tắc tìm mẫu trong cấu trúc mã của từng tệp. Quy tắc không thể lần theo quan hệ giữa các tệp, suy luận về kiểu dữ liệu, chứng minh chương trình chạy đúng logic hay phát hiện lỗi do các thao tác chạy đồng thời theo thứ tự khác nhau. Khi `learn` xác định lỗi không phù hợp để viết quy tắc, lệnh in lý do, gợi ý viết kiểm thử đơn vị, kiểm tra kiểu dữ liệu hoặc thêm ghi chú vào `AGENTS.md`, rồi kết thúc mà không lưu quy tắc.
+
+## Quyền riêng tư và an toàn
+
+`learn` gửi phần thay đổi, mô tả của bạn và thông điệp commit nếu có cho công cụ AI đã chọn, sau khi lọc thông tin có vẻ nhạy cảm. Khi thử lại, lệnh cũng gửi các lỗi kiểm chứng. Bộ lọc có thể bỏ sót thông tin. Chế độ tự động thử Claude Code, Codex rồi đến Grok. Bạn cũng có thể chọn công cụ riêng bằng `--agent custom` và đặt `SCARLINT_AGENT_CMD` thành một mảng JSON chứa lệnh và các đối số.
+
+Các công cụ AI được hỗ trợ sẵn chạy trong thư mục tạm, với các chức năng bị tắt hoặc chỉ được phép đọc. scarlint không thu thập dữ liệu sử dụng và không yêu cầu khóa API riêng. Các quy tắc là dữ liệu YAML, không chứa mã lệnh thực thi và không tự sửa mã nguồn.
+
+## Giữ quy tắc khi bỏ scarlint
+
+Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là các tệp theo định dạng ast-grep. Chạy `ast-grep scan` và `ast-grep test --skip-snapshot-tests` từ thư mục gốc của dự án. Để gỡ scarlint, hãy bỏ gói khỏi dự án, xóa các mục gọi scarlint trong phần kiểm tra của Git và trợ lý AI, rồi xóa quy trình GitHub Actions do scarlint tạo nếu bạn đã bật.
+
+## Lựa chọn khác
+
+- Taskless CLI là một lựa chọn khác để kiểm tra thay đổi khi dùng trợ lý AI viết mã.
+- Semgrep quét mã bằng định dạng quy tắc và bộ quy tắc có sẵn của riêng mình.
+- Viết quy tắc ast-grep bằng tay nếu bạn muốn tự đặt mẫu và ví dụ.
+
+## Giấy phép và tình trạng
+
+[MIT](LICENSE). Phiên bản đầu v0.1.
