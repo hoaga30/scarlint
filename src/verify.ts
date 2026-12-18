@@ -446,3 +446,25 @@ export async function independentCheck(document: RuleDocument, examples: Example
     await rm(work, { recursive: true, force: true });
   }
 }
+export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean): Promise<boolean> {
+  if (hasSecret(code)) throw new Error("Fit review snippet contains a likely secret.");
+  const work = await mkdtemp(join(tmpdir(), "scarlint-fit-"));
+  try {
+    let parsed = false;
+    for (const document of documents) {
+      const examples = await parseableExamples(work, document.language, { valid: [code], invalid: [] });
+      if (!examples.valid.length) continue;
+      parsed = true;
+      const root = join(work, document.language);
+      const ruleFile = join(root, "fit.yml");
+      await writeFile(ruleFile, document.yaml);
+      const suffix = dialects.find((entry) => entry.language === document.language)?.suffix ?? "py";
+      const found = (await scan(root, { ruleFile, config: join(root, "sgconfig.yml") }, ["valid-0." + suffix])).length > 0;
+      if (found && flagsAllowed) return true;
+      if (found && !flagsAllowed) return false;
+    }
+    return parsed && !flagsAllowed;
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}

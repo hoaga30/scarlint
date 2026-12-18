@@ -71,12 +71,12 @@ export function ask(question: string): Promise<string> {
 
 function show(accepted: AcceptedCandidate): void {
   const lines = [
+    ...accepted.notes,
     accepted.message,
     ...accepted.documents.map((doc) => doc.yaml),
     `Scanned ${accepted.filesScanned} files in ${accepted.scanMs} ms. Existing matches: ${accepted.existing.length}`,
     ...accepted.existing.slice(0, 10).map((f) => `${f.file}:${f.line}:${f.column}  ${f.ruleId}  ${f.message}`),
     ...(accepted.existing.length > 10 ? [`... and ${accepted.existing.length - 10} more`] : []),
-    ...accepted.notes,
   ];
   console.log(sanitizeTerminal(lines.join("\n")));
 }

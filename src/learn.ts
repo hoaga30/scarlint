@@ -15,7 +15,7 @@ function pinnedToFiles(ruleYaml: string): boolean {
   return Array.isArray(files) && files.length > 0 && files.every((file) => typeof file === "string" && !/[*?[{]/.test(file));
 }
 
-export const learn: Learn = async ({ root, source, description, agent: name, timeoutMs, created, log, importing }, deps) => {
+export const learn: Learn = async ({ root, source, description, agent: name, timeoutMs, created, log, importing, assess }, deps) => {
   if (!source && !description.trim()) {
     throw new ScarlintError("Provide a description when learning without a diff.", undefined, 2);
   }
@@ -34,6 +34,7 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
   const agent = deps?.agent ?? await resolveAgent(name, timeoutMs);
   let previous: Parameters<BuildPrompt>[0]["previous"];
   let failures: string[] = [];
+  let lastVerified: Extract<Awaited<ReturnType<Learn>>, { kind: "accepted" }> | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     log(`Asking ${agent.name} for a rule (attempt ${attempt + 1} of 3, waiting up to ${Math.round(timeoutMs / 1000)} s)...`);
     const raw = await agent.ask(buildPrompt({ ...input, ...(previous ? { previous } : {}) }));
@@ -45,17 +46,22 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
       failures = [error.message];
     }
     if (reply?.decision === "not_expressible") {
+      if (lastVerified) return lastVerified;
       return { kind: "not_expressible", reason: reply.reason, fallback: reply.fallback };
     }
     if (reply && change && !description.trim() && pinnedToFiles(reply.candidate.ruleYaml)) {
       failures = ["files names only single files. Use folder globs if the mistake can recur elsewhere, otherwise return not_expressible."];
     } else if (reply) {
       const result = await verify({ root, candidate: reply.candidate, ...(change ? { change } : {}), source: importing ? "import" : label, created, ...(importing ? { maxExisting: Infinity } : {}) });
-      if (result.ok) return { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
-      failures = result.failures;
+      if (result.ok) {
+        lastVerified = { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
+        failures = (await assess?.(result.accepted) ?? []).map(safe);
+        if (!failures.length) return lastVerified;
+        result.accepted.notes.push(...failures);
+      } else failures = result.failures;
     }
     log(`Attempt ${attempt + 1} rejected by ${failures.length === 1 ? "1 check" : `${failures.length} checks`}.`);
     previous = { reply: safe(raw), failures: failures.map(safe) };
   }
-  return { kind: "failed", failures };
+  return lastVerified ?? { kind: "failed", failures };
 };

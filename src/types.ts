@@ -124,6 +124,7 @@ export interface VerifyOptions {
 
 export interface LearnOptions {
   importing?: boolean;
+  assess?: (accepted: AcceptedCandidate) => string[] | Promise<string[]>;
   root: string;
   source: ChangeSource | null;
   description: string;

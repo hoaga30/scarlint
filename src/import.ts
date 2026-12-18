@@ -1,4 +1,4 @@
-import { independentCheck } from "./verify.js";
+import { independentCheck, checkFitClaim } from "./verify.js";
 import { readFile, readdir, lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fields, verifyStarter } from "./add.js";
@@ -80,58 +80,59 @@ export async function readInstructions(root: string, cwd: string, paths: string[
 const log = (line: string) => console.log(sanitizeTerminal(redact(line).text.replace(/[\r\n\u2028\u2029]+/g, " ")));
 type ImportOptions = Omit<LearnOptions, "source" | "description" | "log"> & { cwd: string; paths: string[]; yes: boolean; verbose?: boolean };
 
-async function checkIndependent(item: Item, accepted: AcceptedCandidate, agent: Agent): Promise<void> {
-  const document = accepted.documents[0]!;
-  let failures: string[];
+async function checkIndependent(accepted: AcceptedCandidate, snippets: Promise<ReturnType<typeof parseIndependent>>): Promise<string[]> {
   try {
-    const raw = await agent.ask(redact(independentPrompt(item, document.language)).text);
-    const reply = parseIndependent(raw);
-    if (reply.mismatch !== undefined) {
-      failures = [`Description mismatch: ${reply.mismatch}`];
-    } else {
-      const examples = reply.examples!;
-      if ([...examples.valid, ...examples.invalid].some((code) => redact(code).count > 0)) {
-        throw new Error("Independent check snippets contain a likely secret.");
-      }
-      failures = await independentCheck(document, examples);
+    const reply = await snippets;
+    if (reply.mismatch !== undefined) return ["Description mismatch: " + reply.mismatch];
+    const examples = reply.examples!;
+    if ([...examples.valid, ...examples.invalid].some((code) => redact(code).count > 0)) {
+      throw new Error("Independent check snippets contain a likely secret.");
     }
+    return await independentCheck(accepted.documents[0]!, examples);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    failures = [`Independent check could not run: ${reason}`];
-  }
-  if (failures.length) {
-    accepted.independentFailed = true;
-    accepted.notes.push(...failures.map((failure) => redact(failure).text));
+    return ["Independent check could not run: " + (error instanceof Error ? error.message : String(error))];
   }
 }
 
-async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent): Promise<void> {
+async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent): Promise<string[]> {
   try {
-    const reason = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
-    if (reason === undefined) return;
-    accepted.notes.push(redact("Fit review: " + reason).text);
+    const objection = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
+    if (!objection) return [];
+    if (objection.claim !== "unstated_name" && !await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed")) return [];
+    return [redact("Fit review: " + objection.reason).text];
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    accepted.notes.push(redact("Fit review could not run: " + reason).text);
+    return [redact("Fit review could not run: " + (error instanceof Error ? error.message : String(error))).text];
   }
-  accepted.fitFailed = true;
 }
 
 async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promise<LearnResult> {
   if (item.verdict === "rule") {
-    const result = await learn({
+    let snippets: Promise<ReturnType<typeof parseIndependent>> | undefined;
+    return learn({
       ...opts, source: null, description: item.description! + "\nContext (instruction file):\n" + item.context, importing: true,
       log: (line) => log(`${item.file}:${item.line}  ${line}`),
+      assess: async (accepted) => {
+        snippets ??= agent.ask(redact(independentPrompt(item, accepted.documents[0]!.language)).text).then(parseIndependent);
+        const independent = await checkIndependent(accepted, snippets);
+        if (independent.length) {
+          accepted.independentFailed = true;
+          return independent;
+        }
+        const fit = await checkFit(item, accepted, agent);
+        if (fit.length) accepted.fitFailed = true;
+        return fit;
+      },
     }, { agent });
-    if (result.kind === "accepted") {
-      await checkIndependent(item, result.accepted, agent);
-      if (!result.accepted.independentFailed) await checkFit(item, result.accepted, agent);
-    }
-    return result;
   }
   const starter = starterRules.map(fields).find(({ id }) => id === item.id)!;
   const result = await verifyStarter(opts.root, starter.candidate, opts.created, "import");
-  return result.ok ? { kind: "accepted", accepted: result.accepted } : { kind: "failed", failures: result.failures };
+  if (!result.ok) return { kind: "failed", failures: result.failures };
+  const failures = await checkFit(item, result.accepted, agent);
+  if (failures.length) {
+    result.accepted.fitFailed = true;
+    result.accepted.notes.push(...failures);
+  }
+  return { kind: "accepted", accepted: result.accepted };
 }
 
 async function planImport(opts: ImportOptions, agent: Agent, files: InstructionFile[]) {
@@ -198,7 +199,7 @@ function printPlan({ items, dropped, todo }: Plan, verbose: boolean): void {
     if (verbose) log(`  ${item.reason}`);
   }
   if (dropped) log(`${dropped} invalid or duplicate items dropped.`);
-  const calls = todo.filter((item) => item.verdict === "rule").length * 5;
+  const calls = todo.reduce((total, item) => total + (item.verdict === "rule" ? 7 : 1), 0);
   log(`${todo.length} rule${todo.length === 1 ? "" : "s"} to create, up to ${calls} AI call${calls === 1 ? "" : "s"}.`);
 }
 

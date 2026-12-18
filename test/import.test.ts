@@ -95,7 +95,7 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
   assert.match(output[4]!, /clear\.\.\.$/);
-  assert.ok(output.includes("2 rules to create, up to 5 AI calls."));
+  assert.ok(output.includes("2 rules to create, up to 8 AI calls."));
   assert.ok(!output.some((line) => line.includes("Convention") || line.includes("dropped")));
   output.length = 0;
   assert.equal(await importRules({ ...opts, verbose: true }, { agent }), 0);
@@ -172,6 +172,7 @@ test("queued starter preserves exact ids and all variants; catalog includes lang
   await writeFile(join(root, "source.py"), "pass\n");
   const opts = { root, cwd: root, paths: [], yes: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
   const agent = fake((prompt) => {
+    if (prompt.includes("_BEGIN_FIT>>>")) return '{"fits":true}';
     const catalog = JSON.parse(prompt.split("_BEGIN_FILES>>>\n")[1]!.split("\n<<<")[0]!);
     assert.deepEqual(catalog.starters.find((entry: { id: string }) => entry.id === "no-eval").languages, ["TypeScript", "Tsx", "JavaScript"]);
     assert.deepEqual(catalog.starters.find((entry: { id: string }) => entry.id === "no-eval-py").languages, ["Python"]);
@@ -200,7 +201,7 @@ test("triage context uses corrected line and nearest heading", () => {
 });
 
 test("fit review saves only fitting rules", async (t) => {
-  for (const answer of ['{"fits":true}', '{"fits":false,"reason":"Too broad"}', "invalid"]) {
+  for (const answer of ['{"fits":true}', '{"fits":false,"reason":"Flags good","code":"good();","claim":"flags_allowed"}', '{"fits":false,"reason":"Misses bad","code":"bad();","claim":"misses_violation"}', '{"fits":false,"reason":"Too broad","code":"bad()","claim":"unstated_name"}', "invalid"]) {
     const root = await mkdtemp(join(tmpdir(), "scarlint fit "));
     t.after(() => rm(root, { recursive: true, force: true }));
     await git(root, ["init"]);
@@ -218,7 +219,7 @@ test("fit review saves only fitting rules", async (t) => {
       assert.match(prompt, /Context/);
       return candidate;
     });
-    const fits = answer.includes("true");
+    const fits = answer.includes("true") || answer.includes("flags_allowed") || answer.includes("misses_violation");
     assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), fits ? 0 : 3);
     if (!fits) {
       const pending = await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8");
@@ -227,4 +228,52 @@ test("fit review saves only fitting rules", async (t) => {
       await assert.rejects(readFile(join(root, ".scarlint/rules/no-bad.yml")), { code: "ENOENT" });
     }
   }
+});
+
+test("import retries fit failures with feedback and reuses independent snippets", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint retry "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  await writeFile(join(root, "AGENTS.md"), "Avoid bad calls");
+  await writeFile(join(root, "source.ts"), "good();");
+  let generations = 0;
+  let snippets = 0;
+  const agent = fake((prompt) => {
+    if (prompt.includes("_BEGIN_FILES>>>")) return reply([rule]);
+    if (prompt.includes("_BEGIN_SENTENCE>>>")) {
+      snippets++;
+      return independent;
+    }
+    if (prompt.includes("_BEGIN_FIT>>>")) return generations === 1
+      ? '{"fits":false,"reason":"Misses bad(2);","code":"bad(2);","claim":"misses_violation"}'
+      : '{"fits":true}';
+    generations++;
+    if (generations === 1) return candidate;
+    assert.match(prompt, /Misses bad\(2\)/);
+    const corrected = JSON.parse(candidate);
+    corrected.candidate.ruleYaml = corrected.candidate.ruleYaml.replace("pattern: bad()", "any: [{pattern: bad()}, {pattern: bad(2)}]");
+    return JSON.stringify(corrected);
+  });
+  assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 0);
+  assert.equal(generations, 2);
+  assert.equal(snippets, 1);
+  assert.match(await readFile(join(root, ".scarlint/rules/no-bad.yml"), "utf8"), /bad\(2\)/);
+});
+
+test("starter fit objection queues without regeneration", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint starter fit "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  await writeFile(join(root, "AGENTS.md"), "Never eval");
+  await writeFile(join(root, "source.ts"), "good();");
+  let calls = 0;
+  const agent = fake((prompt) => {
+    calls++;
+    if (prompt.includes("_BEGIN_FILES>>>")) return reply([{ ...entry(2, "starter", { id: "no-eval" }), line: 1 }]);
+    assert.match(prompt, /_BEGIN_FIT>>>/);
+    return '{"fits":false,"reason":"Unstated name","code":"eval","claim":"unstated_name"}';
+  });
+  assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 3);
+  assert.equal(calls, 2);
+  assert.match(await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8"), /Unstated name/);
 });
