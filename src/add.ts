@@ -1,6 +1,6 @@
 import { parseDocument } from "yaml";
 import { languageOf } from "./astgrep.js";
-import { trackedFiles } from "./git.js";
+import { projectFiles } from "./git.js";
 import { sanitizeTerminal } from "./review.js";
 import { starterRules, type StarterRule } from "./starter.js";
 import { listRules, saveRule } from "./store.js";
@@ -29,7 +29,7 @@ export async function addRules(root: string, ids: string[], all: boolean, create
     for (const { id, group, message } of rules) {
       console.log(sanitizeTerminal(`${id}  ${group}  ${message}`));
     }
-    console.log("Add one rule with npx scarlint add <id>, or add every rule for tracked languages with npx scarlint add --all.");
+    console.log("Add one rule with npx scarlint add <id>, or add every rule for detected languages with npx scarlint add --all.");
     return 0;
   }
   const catalog = new Set(rules.map(({ id }) => id));
@@ -38,11 +38,11 @@ export async function addRules(root: string, ids: string[], all: boolean, create
     throw new ScarlintError(`Unknown starter rule ${unknown.map((id) => JSON.stringify(id)).join(", ")}.`,
       "Run npx scarlint add to list starter rules.", 2);
   }
-  const languages = new Set(all ? (await trackedFiles(root)).map(languageOf) : []);
+  const languages = new Set(all ? (await projectFiles(root)).map(languageOf) : []);
   const wanted = new Set(ids);
   const selected = rules.filter(({ id, group }) => all ? matchesGroup(group, languages) : wanted.has(id));
   if (!selected.length) {
-    console.log("No starter rules match the tracked files.");
+    console.log("No TypeScript, JavaScript or Python files were found. Run npx scarlint add <id> to add a rule anyway.");
     return 0;
   }
   const installed = new Set((await listRules(root)).map((rule) => rule.id));

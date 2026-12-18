@@ -123,6 +123,27 @@ test("--all in a Python repository adds only Python starter rules", async (t) =>
   ]);
 });
 
+test("--all detects untracked source files in a new repository", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint starter "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  await writeFile(join(root, "app.py"), "print(\"ok\")\n");
+  const result = cli(root, "add", "--all");
+  assert.equal(result.status, 0, result.stderr);
+  const written = (await readdir(join(root, ".scarlint/rules"))).filter((name) => name.endsWith(".yml"));
+  assert.deepEqual(written.sort(), starterRules.filter((rule) => rule.group === "python").map((rule) => `${starterId(rule)}.yml`).sort());
+});
+
+test("--all ignores untracked source files excluded by Git", async (t) => {
+  const root = await repository(t, { ".gitignore": "ignored.py\n" });
+  await writeFile(join(root, "ignored.py"), "print(\"ok\")\n");
+  const result = cli(root, "add", "--all");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No TypeScript, JavaScript or Python files were found/);
+  assert.match(result.stdout, /npx scarlint add <id> to add a rule anyway/);
+  await assert.rejects(readdir(join(root, ".scarlint/rules")), { code: "ENOENT" });
+});
+
 test("verify limits existing matches by default, and add --all skips rules over the limit", async (t) => {
   const root = await repository(t, { "app.py": "eval(source)\n".repeat(11) });
   const rule = starterRules.find((rule) => starterId(rule) === "no-eval-py")!;

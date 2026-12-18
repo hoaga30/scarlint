@@ -65,6 +65,10 @@ export const trackedFiles: TrackedFiles = async (root) => [
   ...new Set(nulFields(await git(root, ["ls-files", "--cached", "-z"])).map(slash)),
 ];
 
+export async function projectFiles(root: string): Promise<string[]> {
+  return [...new Set(nulFields(await git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).map(slash))];
+}
+
 async function noFilters(root: string): Promise<string[]> {
   const keys = nulFields(await git(root, ["config", "--null", "--name-only", "--list"]));
   const options = [];
