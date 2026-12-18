@@ -2,6 +2,8 @@
 
 ## 0.2.0 (unreleased)
 
+- Add check --since <rev> and use it in generated CI workflows to check newly added lines.
+
 - Add starter rules for TypeScript, JavaScript and Python without an AI CLI. Use `add` to list them, select rules by ID or install applicable rules with `add --all`.
 - Verify up to four starter rules at a time. Bulk installation skips rules with more than 10 existing matches.
 - Speed up staged checks by processing files in parallel and skipping unsupported files.

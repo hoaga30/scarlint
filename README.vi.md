@@ -31,11 +31,11 @@ Use the project logger.
 Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI chạy được trên dòng lệnh để dùng `learn`. scarlint học quy tắc kiểm tra từng tệp TypeScript (gồm TSX), JavaScript (gồm JSX) và Python.
 
 1. Cài scarlint bằng `npm install -D scarlint`.
-2. Chạy `npx scarlint init --agent claude,codex` trong dự án. Trong Codex, dùng `/hooks` để xác nhận tin cậy lệnh kiểm tra.
+2. Chạy `npx scarlint init` để chỉ cài Git hook, hoặc thêm `--agent claude,codex` để cài hook Claude Code và Codex (dùng `/hooks` để tin cậy hook Codex).
 3. Sửa một lỗi do trợ lý AI gây ra. Để phần sửa trong thư mục làm việc hoặc lưu vào commit mới nhất.
 4. Chạy `npx scarlint learn`. Xem quy tắc và các chỗ đã khớp trong dự án. Nhấn `y` để lưu, `n` để bỏ qua, hoặc `e` để sửa quy tắc rồi kiểm tra lại.
 
-5. Lưu `package.json`, tệp khóa phiên bản, `sgconfig.yml`, `.scarlint/` và cài đặt của trợ lý AI vào Git để ai tải dự án về cũng có các quy tắc.
+5. Lưu `package.json`, tệp khóa phiên bản, `sgconfig.yml`, `.scarlint/` và các cài đặt trợ lý AI hoặc workflow đã tạo vào Git.
 
 Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người chạy `npx scarlint init` một lần sau khi tải dự án về. Lệnh này dùng gói đã cài, vì vậy cần chạy `npm ci` trước. npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy; scarlint vẫn hoạt động bình thường.
 
@@ -45,7 +45,7 @@ Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việ
 
 ## Quy tắc có sẵn
 
-scarlint có sẵn quy tắc cho TypeScript, JavaScript và Python. `npx scarlint add` in mã, nhóm và thông báo của từng quy tắc. `npx scarlint add <id>` kiểm chứng và lưu quy tắc bất kể số chỗ đã khớp. `npx scarlint add --all` chọn quy tắc theo ngôn ngữ trong các tệp Git đang theo dõi và bỏ qua quy tắc có hơn 10 chỗ đã khớp. Thông báo bỏ qua ghi lệnh để vẫn cài quy tắc đó. Lệnh này không gọi công cụ AI và bỏ qua quy tắc đã cài. Lệnh kiểm chứng song song tối đa bốn quy tắc rồi lưu theo thứ tự trong danh mục. Lệnh in một dòng cho mỗi quy tắc đã cài, kèm số chỗ đã khớp nếu lớn hơn 0, và kết thúc bằng dòng ghi thư mục `.scarlint/rules`. Kiểm tra phần chuẩn bị commit và các hook bỏ qua chỗ đã khớp trên những dòng Git đang theo dõi mà không có thay đổi. Kiểm tra toàn bộ, kể cả trong CI, có thể thất bại vì các chỗ đã khớp.
+scarlint có sẵn quy tắc cho TypeScript, JavaScript và Python. `npx scarlint add` in mã, nhóm và thông báo của từng quy tắc. `npx scarlint add <id>` kiểm chứng và lưu quy tắc bất kể số chỗ đã khớp. `npx scarlint add --all` chọn quy tắc theo ngôn ngữ trong các tệp Git đang theo dõi và bỏ qua quy tắc có hơn 10 chỗ đã khớp. Thông báo bỏ qua ghi lệnh để vẫn cài quy tắc đó. Lệnh này không gọi công cụ AI và bỏ qua quy tắc đã cài. Lệnh kiểm chứng song song tối đa bốn quy tắc rồi lưu theo thứ tự trong danh mục. Lệnh in một dòng cho mỗi quy tắc đã cài, kèm số chỗ đã khớp nếu lớn hơn 0, và kết thúc bằng dòng ghi thư mục `.scarlint/rules`. Kiểm tra phần chuẩn bị commit và các hook bỏ qua chỗ đã khớp trên những dòng Git đang theo dõi mà không có thay đổi. Kiểm tra toàn bộ có thể thất bại vì các chỗ đã khớp. Workflow CI được tạo dùng `check --since` để kiểm tra các dòng thêm từ commit chung với phiên bản gốc, và kiểm tra toàn bộ khi tạo nhánh mới.
 
 ## Cách scarlint kiểm chứng quy tắc
 
@@ -64,9 +64,9 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn Claude Code, Codex hoặc cả hai để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
 | `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
-| `check [paths...] [--json]` hoặc `check --staged [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
+| `check [paths...] [--json]` hoặc `check --staged [--json]` hoặc `check --since <rev> [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit hoặc trong HEAD từ commit chung với phiên bản đã chỉ định. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
 | `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
-| `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần phát hiện trên máy này. |
+| `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần quy tắc được kích hoạt qua kiểm tra staged hoặc hook trên máy này (mỗi kết quả tính một lần, không phải số chỗ khớp trong mã). |
 | `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ, quét dự án hiện tại rồi lưu một đề xuất. Khi chấp nhận quy tắc, bạn cũng chấp nhận các chỗ khớp đã có; chúng không chặn commit cho đến khi có người sửa những dòng đó. |
 | `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
 | `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |

@@ -74,7 +74,7 @@ export async function addRules(root: string, ids: string[], all: boolean, create
         continue;
       }
       await saveRule(root, result.accepted, { exactId: true });
-      console.log(sanitizeTerminal(`added ${id}${count > 0 ? `, ${count} existing matches` : ""}`));
+      console.log(sanitizeTerminal(`added ${id}${count > 0 ? `, ${count} existing match${count === 1 ? "" : "es"}` : ""}`));
       saved = true;
     } catch (error) {
       console.error(sanitizeTerminal(`${id}: ${error instanceof Error ? error.message : String(error)}`));

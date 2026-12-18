@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { parse, stringify } from "yaml";
 import { languageOf, scan } from "./astgrep.js";
-import { changedHunks, exportIndex } from "./git.js";
+import { changedHunks, exportIndex, commitId, git } from "./git.js";
 import { sanitizeTerminal } from "./review.js";
 import { atomicWrite, missing, object, recordHits, scanConfig } from "./store.js";
 import { ScarlintError, type Finding } from "./types.js";
@@ -54,8 +54,8 @@ async function copyScanConfig(root: string, temp: string): Promise<string> {
   return file;
 }
 
-async function stagedFindings(root: string): Promise<Finding[]> {
-  const hunks = await changedHunks(root, { staged: true });
+async function changedFindings(root: string, revisions?: [string, string]): Promise<Finding[]> {
+  const hunks = await changedHunks(root, revisions ? { staged: false, revisions } : { staged: true });
   for (const [path, ranges] of hunks) {
     const added = ranges.filter((hunk) => hunk.new.count > 0);
     if (!added.length || !languageOf(path)) hunks.delete(path);
@@ -65,7 +65,7 @@ async function stagedFindings(root: string): Promise<Finding[]> {
   const temp = await mkdtemp(resolve(tmpdir(), "scarlint-index-"));
   try {
     const tree = resolve(temp, "tree");
-    await exportIndex(root, [...hunks.keys()], tree);
+    await exportIndex(root, [...hunks.keys()], tree, revisions?.[1]);
     const paths = [];
     for (const path of hunks.keys()) {
       try {
@@ -83,7 +83,24 @@ async function stagedFindings(root: string): Promise<Finding[]> {
   }
 }
 
-export async function check(root: string, paths: string[], staged: boolean): Promise<Finding[]> {
+export async function check(root: string, paths: string[], staged: boolean, since?: string): Promise<Finding[]> {
+  if (since !== undefined) {
+    if (!since || staged || paths.length) throw new ScarlintError("--since requires a revision and cannot be combined with --staged or paths.", undefined, 2);
+    const head = await commitId(root, "HEAD");
+    let base: string;
+    if (/^(?:0{40}|0{64})$/.test(since)) {
+      console.error("No earlier version for this branch. Running a full check of HEAD.");
+      base = (await git(root, ["hash-object", "-t", "tree", "--stdin"], "")).trim();
+    } else {
+      try {
+        const commit = await commitId(root, since);
+        base = (await git(root, ["merge-base", commit, head])).trim();
+      } catch (error) {
+        throw new ScarlintError((error as Error).message, "A shallow clone may lack the revision or merge base. Use fetch-depth: 0.");
+      }
+    }
+    return changedFindings(root, [base, head]);
+  }
   if (staged && paths.length) throw new ScarlintError("--staged cannot be combined with paths.", undefined, 2);
   if (!staged) {
     const canonical = await realpath(root);
@@ -98,7 +115,7 @@ export async function check(root: string, paths: string[], staged: boolean): Pro
     }
   }
   if (!staged) return scan(root, { config: await scanConfig(root) }, paths);
-  const findings = await stagedFindings(root);
+  const findings = await changedFindings(root);
   await recordHits(root, findings);
   return findings;
 }

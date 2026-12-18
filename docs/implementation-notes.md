@@ -14,10 +14,12 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 - `check --staged` started one Git process per file: 44 s for 681 staged files in django. Running eight at once and skipping unsupported files brings it to 8 s.
 - `learn` on real fix commits: API and convention changes become usable rules; most logic fixes are refused, correctly. Some rules only guarded the one function or file that was just fixed. The prompt now refuses those, and without a description a rule whose `files` has no glob is rejected. In the 19-commit rerun none of the earlier pinned rules came back.
 - Starter rules were measured on five real projects (hono, excalidraw, httpx, django and vite). On hono, `add --all` took 20 s verifying rules one by one and 8 s verifying four at a time.
+- `check --since HEAD~200` on vite: 25 of 161 findings, 6 s including Git. Sampled lines were confirmed as new with `git blame`; a multi-line match counts when any of its lines changed.
 - This repository uses scarlint itself. Build first, because the hooks run `dist/`.
 
 ## Known limits, not fixed
 - An uncommitted edit to `sgconfig.yml` or a rule file changes what the pre-commit check enforces.
+- A full `check` skips hidden folders such as `.vitepress`; `--staged` and `--since` check changed files there too.
 - Removing comment markers around old code can expose a violation on a line that did not change; the staged check misses it.
 - A crash in the middle of `accept` can leave a duplicate rule or a stray test file.
 - `init` does not protect against someone editing the same settings file at that very moment, and reformats JSON settings.

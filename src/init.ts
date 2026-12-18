@@ -18,12 +18,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
       - run: npx --no-install scarlint test
-      - run: npx --no-install scarlint check
+      - run: npx --no-install scarlint check --since "$BASE_SHA"
+        env:
+          BASE_SHA: \${{ github.event.pull_request.base.sha || github.event.before }}
 `;
 
 async function createOnce(file: string, data: string, mode?: number): Promise<boolean> {
@@ -100,6 +104,7 @@ export async function init(root: string, options: InitOptions): Promise<string[]
     await atomicWrite(file, source);
     messages.push(inside(root, file) ?? file);
   }
+  let installedHook: string | undefined;
   if (hookPath) {
     const command = "npx --no-install scarlint check --staged";
     if (!hookPath.ours) {
@@ -109,7 +114,7 @@ export async function init(root: string, options: InitOptions): Promise<string[]
         messages.push(`Existing pre-commit hook. Add this line: ${command}`);
       }
     } else {
-      messages.push(inside(await real(root), hookPath.file) ?? hookPath.file);
+      installedHook = inside(await real(root), hookPath.file) ?? hookPath.file;
     }
   }
   if (workflowPath) {
@@ -118,5 +123,6 @@ export async function init(root: string, options: InitOptions): Promise<string[]
   }
   if (options.agents.includes("codex")) messages.push("Trust the Codex hook: open Codex here and run /hooks.");
   messages.push("Commit these files so that everyone who clones the repo gets the rules.");
+  if (installedHook) messages.push(`Installed on this machine only: ${installedHook}`);
   return messages;
 }

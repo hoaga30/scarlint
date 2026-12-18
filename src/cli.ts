@@ -27,10 +27,10 @@ const commands = {
     options: { all: bool },
   },
   init: {
-    syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init --agent claude,codex",
+    syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init",
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
-  check: { syntax: "check [paths... | --staged] [--json]", example: "check --staged", options: { staged: bool, json: bool } },
+  check: { syntax: "check [paths... | --staged | --since <rev>] [--json]", example: "check --staged", options: { staged: bool, since: str, json: bool } },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
   accept: { syntax: "accept [id]", example: "accept no-unsafe-calls", options: {} },
@@ -76,6 +76,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   const values: Record<string, unknown> = parsed.values;
   if (values.help) {
     console.log(`Usage: scarlint ${definition.syntax}\nExample: scarlint ${definition.example}`);
+    if (command === "init") console.log("Plain scarlint init sets up only the Git hook; --agent adds Claude Code or Codex hooks.");
     return 0;
   }
   const gets = (key: string) => typeof values[key] === "string" ? values[key] : undefined;
@@ -138,20 +139,22 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     }
     case "check": {
       const staged = flag("staged");
+      const since = gets("since");
+      if (since !== undefined && (!since || staged || positionals.length)) usage("--since requires a revision and cannot be combined with --staged or paths.");
       if (staged && positionals.length) usage("--staged cannot be combined with paths.");
       const repo = await root();
-      const paths = staged ? [] : await Promise.all((positionals.length ? positionals : ["."]).map(async (path) => {
+      const paths = staged || since !== undefined ? [] : await Promise.all((positionals.length ? positionals : ["."]).map(async (path) => {
         const file = resolve(cwd, path);
         const relative = inside(repo, await realpath(file).catch(() => file));
         if (relative === undefined) usage("Check paths must be inside the repository.");
         return relative;
       }));
-      const findings = await check(repo, paths, staged);
+      const findings = await check(repo, paths, staged, since);
       if (flag("json")) console.log(JSON.stringify(findings).replace(/[\u007f-\u009f]/g,
         (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
       else for (const finding of findings) console.log(formatFinding(finding));
       const errors = findings.filter((finding) => finding.severity === "error").length;
-      if (staged && errors) console.error(`scarlint blocked this commit: ${errors} error${errors === 1 ? "" : "s"} on staged lines.`);
+      if (staged && errors) console.error(`scarlint blocked this commit: ${errors} error${errors === 1 ? "" : "s"} on staged lines.\nFix the lines, git add the files again, then commit.`);
       return errors ? 1 : 0;
     }
     case "test": {

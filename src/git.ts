@@ -76,7 +76,7 @@ async function noFilters(root: string): Promise<string[]> {
   return options;
 }
 
-export const exportIndex: ExportIndex = async (root, paths, dest) => {
+export const exportIndex: ExportIndex = async (root, paths, dest, commit) => {
   if (!paths.length) return;
   if (paths.some((path) => !path || path.includes("\0") || isAbsolute(path) ||
       (process.platform === "win32" && (win32.parse(path).root || /[\\:]/.test(path))) ||
@@ -84,10 +84,10 @@ export const exportIndex: ExportIndex = async (root, paths, dest) => {
     throw new ScarlintError("Invalid index export path.");
   }
   const wanted = new Set(paths);
-  const entries = nulFields(await git(root, ["ls-files", "-s", "-z"])).flatMap((entry) => {
+  const entries = nulFields(await git(root, commit ? ["ls-tree", "-r", "-z", commit] : ["ls-files", "-s", "-z"])).flatMap((entry) => {
     const tab = entry.indexOf("\t");
     const path = entry.slice(tab + 1);
-    const match = /^100(?:644|755) ([a-f0-9]+) 0$/.exec(entry.slice(0, tab));
+    const match = (commit ? /^100(?:644|755) blob ([a-f0-9]+)$/ : /^100(?:644|755) ([a-f0-9]+) 0$/).exec(entry.slice(0, tab));
     return match?.[1] && wanted.has(path) ? [{ path, oid: match[1] }] : [];
   });
   if (!entries.length) return;
@@ -171,13 +171,13 @@ async function headOrEmptyTree(root: string): Promise<string> {
   return withoutFinalNewline(await git(root, ["hash-object", "-t", "tree", "--stdin"], ""));
 }
 
-export const changedHunks: ChangedHunks = async (root, { staged, paths }) => {
+export const changedHunks: ChangedHunks = async (root, { staged, paths, revisions: range }) => {
   const result = new Map<string, Hunk[]>();
   if (paths?.length === 0) return result;
   const options = [
     ...await noFilters(root), "--literal-pathspecs", ...diffOptions, ...(staged ? ["--cached"] : []),
   ];
-  const revisions = [await headOrEmptyTree(root)];
+  const revisions = range ?? [await headOrEmptyTree(root)];
   // A pathspec containing only a rename destination hides the source from Git.
   const entries = await diffPaths(root, options, revisions);
   const wanted = paths && new Set(paths);
@@ -200,7 +200,7 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths }) => {
   return result;
 };
 
-async function commitId(root: string, rev: string): Promise<string> {
+export async function commitId(root: string, rev: string): Promise<string> {
   if (!rev || rev.startsWith("-") || rev.includes("\0")) {
     throw new ScarlintError(`Invalid Git revision ${JSON.stringify(rev)}.`);
   }

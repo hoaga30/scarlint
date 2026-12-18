@@ -33,11 +33,11 @@ Use the project logger.
 Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. scarlint learns single-file rules for TypeScript (including TSX), JavaScript (including JSX), and Python.
 
 1. Install scarlint with `npm install -D scarlint`.
-2. Run `npx scarlint init --agent claude,codex` in your project. In Codex, use `/hooks` to trust the hook.
+2. Run `npx scarlint init` for the Git hook only, or add `--agent claude,codex` for Claude Code and Codex hooks (trust the Codex hook with `/hooks`).
 3. Fix a mistake the agent made. Leave the fix in your working tree or make it the latest commit.
 4. Run `npx scarlint learn`. Review the rule and existing matches. Press `y` to save, `n` to discard, or `e` to edit and recheck the rule.
 
-5. Commit `package.json`, the lockfile, `sgconfig.yml`, `.scarlint/` and the agent settings, so that everyone who clones the repo gets the rules.
+5. Commit `package.json`, the lockfile, `sgconfig.yml`, `.scarlint/` and any generated agent settings or workflow, so that everyone who clones the repo gets the rules.
 
 The pre-commit hook lives in `.git/hooks`, so each person runs `npx scarlint init` once after cloning. It uses the installed package and needs `npm ci` first. npm may warn that the install script of `@ast-grep/cli` did not run; scarlint works without it.
 
@@ -47,7 +47,7 @@ By default, `learn` uses the working tree diff against `HEAD` if the working tre
 
 ## Starter rules
 
-scarlint ships starter rules for TypeScript, JavaScript, and Python. `npx scarlint add` prints each rule's ID, group, and message. `npx scarlint add <id>` verifies and saves the rule regardless of how many matches already exist. `npx scarlint add --all` selects rules for languages in tracked files and skips rules with more than 10 existing matches. The skip message gives the command to add the rule anyway. The command uses no AI CLI and skips rules already installed. It verifies up to four rules at a time, then saves them in catalog order. It prints one line per installed rule, includes the existing match count when it is positive, and ends by naming `.scarlint/rules`. Existing matches on unchanged tracked lines are ignored by staged checks and hooks. Full checks, including CI, can fail on existing matches.
+scarlint ships starter rules for TypeScript, JavaScript, and Python. `npx scarlint add` prints each rule's ID, group, and message. `npx scarlint add <id>` verifies and saves the rule regardless of how many matches already exist. `npx scarlint add --all` selects rules for languages in tracked files and skips rules with more than 10 existing matches. The skip message gives the command to add the rule anyway. The command uses no AI CLI and skips rules already installed. It verifies up to four rules at a time, then saves them in catalog order. It prints one line per installed rule, includes the existing match count when it is positive, and ends by naming `.scarlint/rules`. Existing matches on unchanged tracked lines are ignored by staged checks and hooks. Full checks can fail on existing matches. The generated CI workflow uses `check --since` to check added lines since the merge base with the base revision, with a full check on new branches.
 
 ## How a rule is verified
 
@@ -66,9 +66,9 @@ The AI can revise a failed candidate using the check failures, up to three total
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select Claude Code, Codex, or both for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
 | `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
-| `check [paths...] [--json]` or `check --staged [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index. Print findings, including warnings. `--json` prints a JSON array. |
+| `check [paths...] [--json]` or `check --staged [--json]` or `check --since <rev> [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index or in HEAD since the merge base with the given revision. Print findings, including warnings. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
-| `list` | Show rule ID, language, severity, creation date, source, and local hit count. |
+| `list` | Show rule ID, language, severity, creation date, source, and how many times each rule triggered during staged checks or hooks on this machine (one count per finding, not the number of matches in the code). |
 | `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches, then save it. Accepting a rule also accepts the existing matches it showed; they do not block commits until someone changes those lines. |
 | `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
 | `hook claude` or `hook codex` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |

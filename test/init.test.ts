@@ -18,6 +18,10 @@ test("invalid settings abort before creating layout and repeated init merges onc
   await assert.rejects(readFile(join(root, "sgconfig.yml")), { code: "ENOENT" });
   await writeFile(file, '{"other":true}');
   await init(root, options);
+  const workflow = await readFile(join(root, ".github/workflows/scarlint.yml"), "utf8");
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.ok(workflow.includes('run: npx --no-install scarlint check --since "$BASE_SHA"'));
+  assert.ok(workflow.includes('BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}'));
   const first = await readFile(file, "utf8");
   await init(root, options);
   assert.equal(await readFile(file, "utf8"), first);
@@ -34,6 +38,9 @@ test("pre-commit is written once per repo and never into a shared hooks folder",
   await mkdir(shared);
   await git(root, ["init", "-q"]);
   const options = { agents: [], preCommit: true, githubAction: false };
+  const defaultOutput = await init(root, options);
+  assert.ok(!defaultOutput.includes(".git/hooks/pre-commit"));
+  assert.match(defaultOutput.at(-1) ?? "", /Installed on this machine only: .*pre-commit/);
   await git(root, ["config", "core.hooksPath", shared]);
   assert.match((await init(root, options)).join("\n"), /shared hooks folder/);
   await assert.rejects(readFile(join(shared, "pre-commit")), { code: "ENOENT" });
