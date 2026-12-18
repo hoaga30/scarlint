@@ -1,5 +1,5 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { inside } from "./check.js";
 import { git } from "./git.js";
 import { atomicWrite, ensureLayout, missing, object, readOptional, safePath } from "./store.js";
@@ -43,11 +43,20 @@ async function createOnce(file: string, data: string, mode?: number): Promise<bo
   }
 }
 
+/** Like realpath, but also works when the last folders do not exist yet. */
+async function real(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (!missing(error) || dirname(path) === path) throw error;
+    return resolve(await real(dirname(path)), basename(path));
+  }
+}
+
 /** `ours` is false when core.hooksPath points at a folder shared with other repos. */
 async function preCommitPath(root: string): Promise<{ file: string; ours: boolean }> {
   const gitPath = async (...args: string[]) =>
     resolve(root, (await git(root, ["rev-parse", ...args])).replace(/\r?\n$/, ""));
-  const real = (path: string) => realpath(path).catch(() => path);
   const hooks = await real(await gitPath("--git-path", "hooks"));
   const common = await real(await gitPath("--git-common-dir"));
   const ours = inside(common, hooks) !== undefined || inside(await real(root), hooks) !== undefined;
