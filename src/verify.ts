@@ -22,7 +22,7 @@ function safePath(path: string): boolean {
   if (!path || path.includes("\0") || isAbsolute(path) || win32.parse(path).root) return false;
   if (path.split(/[\\/]/).some((part) => part === ".." || part === "." || !part)) return false;
   return process.platform !== "win32" || path.split(/[\\/]/).every((part) =>
-    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9Ã‚Â¹Ã‚Â²Ã‚Â³]|lpt[1-9Ã‚Â¹Ã‚Â²Ã‚Â³])(?:\.|$)/i.test(part));
+    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â²ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³]|lpt[1-9ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â²ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³])(?:\.|$)/i.test(part));
 }
 
 const collapse = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -420,51 +420,70 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
   };
 };
 
-export async function independentCheck(document: RuleDocument, examples: Examples): Promise<string[]> {
-  const work = await mkdtemp(join(tmpdir(), "scarlint-independent-"));
+export type Snippet = string | { code: string; path?: string };
+
+function snippetPathSafe(path: string): boolean {
+  return path.length <= 200 && safePath(path) && path.split(/[\\/]/).every((part) =>
+    !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com[1-9Â¹Â²Â³]|lpt[1-9Â¹Â²Â³])(?:\.|$)/i.test(part));
+}
+
+function neutralPath(document: RuleDocument): string {
+  const suffix = dialects.find((entry) => entry.language === document.language)?.suffix ?? "py";
+  const files = checkRule(document.yaml).rule?.files;
+  for (const glob of Array.isArray(files) ? files : []) {
+    if (typeof glob !== "string") continue;
+    const folder = glob.split("/").slice(0, -1).filter((part) => part !== "**")
+      .map((part) => part.replace(/\*/g, "snippet").replace(/\?/g, "x")).join("/");
+    const path = `${folder ? folder + "/" : ""}snippet.${suffix}`;
+    if (snippetPathSafe(path)) return path;
+  }
+  return `snippet.${suffix}`;
+}
+
+async function scanSnippet(documents: RuleDocument[], snippet: Snippet) {
+  const code = typeof snippet === "string" ? snippet : snippet.code;
+  const requested = typeof snippet === "string" ? undefined : snippet.path;
+  const path = requested && snippetPathSafe(requested) ? requested.replace(/\\/g, "/") : neutralPath(documents[0]!);
+  const document = documents.find((entry) => entry.language === languageOf(path));
+  if (!document) return { path, code, covered: false, parsed: true, matched: false };
+  const work = await mkdtemp(join(tmpdir(), "scarlint-snippet-"));
   try {
-    const parsed = await parseableExamples(work, document.language, examples);
-    const rule = checkRule(document.yaml).rule!;
-    delete rule.files;
-    delete rule.ignores;
-    const root = join(work, document.language);
-    const ruleFile = join(root, "independent.yml");
-    await writeFile(ruleFile, stringify(rule));
-    const suffix = dialects.find((entry) => entry.language === document.language)?.suffix ?? "py";
-    const failures: string[] = [];
-    for (const kind of exampleKinds) {
-      if (parsed[kind].length < 2) failures.push("Too few parseable " + kind + " snippets.");
-      const paths = parsed[kind].map((_, i) => "independent-" + kind + "-" + i + "." + suffix);
-      await Promise.all(paths.map((path, i) => writeFile(join(root, path), parsed[kind][i]!)));
-      const matches = new Set((await scan(root, { ruleFile, config: join(root, "sgconfig.yml") }, paths)).map(({ file }) => file));
-      for (const [i, path] of paths.entries()) {
-        if (matches.has(path) !== (kind === "invalid")) failures.push((kind === "invalid" ? "Violates but unmatched: " : "Obeys but matched: ") + JSON.stringify(parsed[kind][i]));
-      }
-    }
-    return failures;
+    const parsed = await parseableExamples(work, document.language, { valid: [code], invalid: [] });
+    if (!parsed.valid.length) return { path, code, covered: true, parsed: false, matched: false };
+    const root = join(work, "source");
+    const rules = join(work, "rules");
+    await mkdir(rules);
+    await writeFile(join(rules, "rule.yml"), document.yaml);
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, code, { flag: "wx" });
+    const config = await isolatedConfig(root, rules);
+    const matched = (await scan(root, { config }, [path])).length > 0;
+    return { path, code, covered: true, parsed: true, matched };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 }
-export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean): Promise<boolean> {
-  if (hasSecret(code)) throw new Error("Fit review snippet contains a likely secret.");
-  const work = await mkdtemp(join(tmpdir(), "scarlint-fit-"));
-  try {
-    let parsed = false;
-    for (const document of documents) {
-      const examples = await parseableExamples(work, document.language, { valid: [code], invalid: [] });
-      if (!examples.valid.length) continue;
-      parsed = true;
-      const root = join(work, document.language);
-      const ruleFile = join(root, "fit.yml");
-      await writeFile(ruleFile, document.yaml);
-      const suffix = dialects.find((entry) => entry.language === document.language)?.suffix ?? "py";
-      const found = (await scan(root, { ruleFile, config: join(root, "sgconfig.yml") }, ["valid-0." + suffix])).length > 0;
-      if (found && flagsAllowed) return true;
-      if (found && !flagsAllowed) return false;
+
+export async function independentCheck(documents: RuleDocument[], examples: Record<"valid" | "invalid", Snippet[]>): Promise<string[]> {
+  const failures: string[] = [];
+  for (const kind of exampleKinds) {
+    let parseable = 0;
+    for (const snippet of examples[kind]) {
+      const result = await scanSnippet(documents, snippet);
+      if (!result.parsed) continue;
+      parseable++;
+      const label = ` (${result.path}): ${JSON.stringify(result.code.slice(0, 300))}`;
+      if (!result.covered && kind === "invalid") failures.push("Violates but language is not covered" + label);
+      else if (result.matched !== (kind === "invalid")) failures.push((kind === "invalid" ? "Violates but unmatched" : "Obeys but matched") + label);
     }
-    return parsed && !flagsAllowed;
-  } finally {
-    await rm(work, { recursive: true, force: true });
+    if (parseable < 2) failures.push("Too few parseable " + kind + " snippets.");
   }
+  return failures;
+}
+
+export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean, path?: string): Promise<boolean> {
+  if (hasSecret(code)) throw new Error("Fit review snippet contains a likely secret.");
+  const result = await scanSnippet(documents, path === undefined ? code : { code, path });
+  return result.parsed && result.matched === flagsAllowed;
 }

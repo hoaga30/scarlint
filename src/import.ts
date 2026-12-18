@@ -85,10 +85,10 @@ async function checkIndependent(accepted: AcceptedCandidate, snippets: Promise<R
     const reply = await snippets;
     if (reply.mismatch !== undefined) return ["Description mismatch: " + reply.mismatch];
     const examples = reply.examples!;
-    if ([...examples.valid, ...examples.invalid].some((code) => redact(code).count > 0)) {
+    if ([...examples.valid, ...examples.invalid].some((code) => redact(typeof code === "string" ? code : code.code).count > 0)) {
       throw new Error("Independent check snippets contain a likely secret.");
     }
-    return await independentCheck(accepted.documents[0]!, examples);
+    return await independentCheck(accepted.documents, examples);
   } catch (error) {
     return ["Independent check could not run: " + (error instanceof Error ? error.message : String(error))];
   }
@@ -98,7 +98,7 @@ async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent): 
   try {
     const objection = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
     if (!objection) return [];
-    if (objection.claim !== "unstated_name" && !await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed")) return [];
+    if (objection.claim !== "unstated_name" && !await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed", objection.path)) return [];
     return [redact("Fit review: " + objection.reason).text];
   } catch (error) {
     return [redact("Fit review could not run: " + (error instanceof Error ? error.message : String(error))).text];

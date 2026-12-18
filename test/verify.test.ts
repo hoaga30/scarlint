@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { collectChange } from "../src/git.js";
 import type { Candidate, VerifyOptions } from "../src/types.js";
-import { touches, verify } from "../src/verify.js";
+import { checkFitClaim, independentCheck, touches, verify } from "../src/verify.js";
 import { saveRule, scanConfig } from "../src/store.js";
 import { runRuleTests } from "../src/astgrep.js";
 import { check } from "../src/check.js";
@@ -45,22 +45,22 @@ test("verify rejects memorized examples even when the rule passes them", async (
 });
 
 test("verify reports too-broad rules and keeps up to ten samples", async (t) => {
-  const opts = await repository(t, { "café code.ts": "legacy(1);\n".repeat(11) });
+  const opts = await repository(t, { "cafÃ© code.ts": "legacy(1);\n".repeat(11) });
   const result = await verify(opts);
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.match(result.failures.join("\n"), /11 existing/);
-    assert.equal(result.failures.join("\n").match(/café code\.ts:\d+/g)?.length, 10);
+    assert.equal(result.failures.join("\n").match(/cafÃ© code\.ts:\d+/g)?.length, 10);
   }
 });
 
 test("verify accepts pure insertions only if the old finding vanishes", async (t) => {
-  const opts = await repository(t, { "- café.ts": "legacy(1);\r\n" });
+  const opts = await repository(t, { "- cafÃ©.ts": "legacy(1);\r\n" });
   const ruleYaml = candidate.ruleYaml.replace(
     "pattern: legacy($ARG)", "pattern: legacy($ARG)\n  not:\n    inside:\n      kind: if_statement\n      stopBy: end",
   );
   const guarded = { ...candidate, ruleYaml, examples: { ...candidate.examples, valid: ["if (ok) {\nlegacy(1);\n}", "modern(2);"] } };
-  await writeFile(join(opts.root, "- café.ts"), "if (ok) {\r\nlegacy(1);\r\n}\r\n");
+  await writeFile(join(opts.root, "- cafÃ©.ts"), "if (ok) {\r\nlegacy(1);\r\n}\r\n");
   const change = await collectChange(opts.root, { kind: "worktree" });
   assert.ok(change.files[0]?.hunks.every((hunk) => hunk.old.count === 0));
   assert.equal((await verify({ ...opts, candidate: guarded, change })).ok, true);
@@ -199,4 +199,26 @@ test("unscoped in-place scan agrees with snapshot and skips outside symlinks", a
     assert.deepEqual(live.accepted.existing.map(({ file }) => file), ["live.ts"]);
     assert.equal(live.accepted.filesScanned, 2);
   }
+});
+
+test("snippet scans respect scope, language and safe fallback paths", async () => {
+  const documents = [{
+    id: "no-legacy", language: "TypeScript" as const, examples: candidate.examples,
+    yaml: candidate.ruleYaml + "files: ['src/**']\nignores: ['src/**/exports/**']\n",
+  }];
+  const code = "legacy(1);";
+  const obeys = [{ path: "src/auth/exports/index.ts", code }, { path: "src/example.mjs", code }];
+  assert.deepEqual(await independentCheck(documents, {
+    valid: obeys, invalid: [code, { path: "../../x.ts", code }, { path: "C:/x.ts", code }],
+  }), []);
+  assert.deepEqual(await independentCheck(documents, {
+    valid: obeys, invalid: [code, { path: "other/index.ts", code }, { path: "src/example.mjs", code }],
+  }), [
+    'Violates but unmatched (other/index.ts): "legacy(1);"',
+    'Violates but language is not covered (src/example.mjs): "legacy(1);"',
+  ]);
+  assert.equal(await checkFitClaim(documents, code, true, "src/auth/exports/index.ts"), false);
+  assert.equal(await checkFitClaim(documents, code, false, "other/index.ts"), true);
+  assert.equal(await checkFitClaim(documents, code, true, "../../x.ts"), true);
+  assert.equal(await checkFitClaim(documents, code, true, "C:/x.ts"), true);
 });
