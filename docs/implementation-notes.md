@@ -1,6 +1,6 @@
 # Implementation notes
 
-Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. It is not on npm. The design is in `design.md`.
+Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Version 0.1.0 is on npm (2026-12-18). The design is in `design.md`.
 
 ## Verified
 - 63 automated tests pass on Windows with Node 26. CI passed on Linux, macOS and Windows with Node 20 and 24. macOS jobs sometimes fail because GitHub has no free machine; rerun them.
@@ -19,7 +19,7 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. It 
 ## Next
 1. Keep CI green on Linux, macOS and Windows.
 2. Submit to the awesome lists that accept a project this young.
-3. Publish to npm (approved 2026-12-18; needs the owner to create the account).
+3. Set up trusted publishing from GitHub Actions for later releases.
 4. `fix` rewrites and a small library of ready-made rules.
 
 ## Working with other AI CLIs
