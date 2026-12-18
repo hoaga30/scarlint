@@ -6,7 +6,7 @@ import { createInterface } from "node:readline/promises";
 import { parseDocument } from "yaml";
 import { atomicWrite, ensureLayout, object, readOptional, requireId, safePath, saveRule } from "./store.js";
 import { ScarlintError, type AcceptedCandidate, type ChangeSet } from "./types.js";
-import { verify } from "./verify.js";
+import { DEFAULT_MAX_EXISTING, verify } from "./verify.js";
 
 export function sanitizeTerminal(text: string): string {
   return text
@@ -74,7 +74,8 @@ function show(accepted: AcceptedCandidate): void {
     accepted.message,
     ...accepted.documents.map((doc) => doc.yaml),
     `Scanned ${accepted.filesScanned} files in ${accepted.scanMs} ms. Existing matches: ${accepted.existing.length}`,
-    ...accepted.existing.map((f) => `${f.file}:${f.line}:${f.column}  ${f.ruleId}  ${f.message}`),
+    ...accepted.existing.slice(0, 10).map((f) => `${f.file}:${f.line}:${f.column}  ${f.ruleId}  ${f.message}`),
+    ...(accepted.existing.length > 10 ? [`... and ${accepted.existing.length - 10} more`] : []),
     ...accepted.notes,
   ];
   console.log(sanitizeTerminal(lines.join("\n")));
@@ -87,7 +88,7 @@ function provenance(yaml: string) {
   return {
     created: typeof created === "string" && /^\d{4}-\d{2}-\d{2}$/.test(created)
       ? created : new Date().toISOString().slice(0, 10),
-    source: typeof source === "string" && /^(?:commit [a-f0-9]+|worktree|staged|description|starter)$/.test(source)
+    source: typeof source === "string" && /^(?:commit [a-f0-9]+|worktree|staged|description|starter|import)$/.test(source)
       ? source : "description",
   };
 }
@@ -106,13 +107,13 @@ function keepVerified(accepted: AcceptedCandidate, original: string): AcceptedCa
   };
 }
 
-async function pending(root: string, accepted: AcceptedCandidate): Promise<number> {
+async function pending(root: string, accepted: AcceptedCandidate, exactId = false): Promise<number> {
   requireId(accepted.id);
   await ensureLayout(root);
   for (let index = 1; ; index++) {
     const id = index === 1 ? accepted.id : `${accepted.id}-${index}`;
     try {
-      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify(accepted, null, 2) + "\n", true);
+      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify({ ...accepted, exactId }, null, 2) + "\n", true);
       console.log(`Not installed yet. Review the rule above, then run: npx scarlint accept ${id}`);
       return 3;
     } catch (error) {
@@ -122,18 +123,19 @@ async function pending(root: string, accepted: AcceptedCandidate): Promise<numbe
 }
 
 export async function review(
-  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet },
+  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet; importing?: boolean; exactId?: boolean; onSave?: (id: string) => void },
 ): Promise<number> {
   let accepted = initial;
   for (;;) {
     show(accepted);
     if (options.yes) {
+      if (options.importing && (accepted.independentFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId);
       if (accepted.existing.length && !options.allowExisting) {
         throw new ScarlintError("Existing matches require --allow-existing with --yes.");
       }
       break;
     }
-    if (!process.stdin.isTTY || !process.stdout.isTTY) return pending(root, accepted);
+    if (!process.stdin.isTTY || !process.stdout.isTTY) return pending(root, accepted, options.exactId);
     const answer = (await ask("Save, discard, or edit? [y/n/e] ")).trim().toLowerCase();
     if (answer === "n" || !answer) return 0;
     if (answer === "y") break;
@@ -144,8 +146,8 @@ export async function review(
     for (;;) {
       edited = await edit(edited);
       const result = await verify({
-        root, ...provenance(original), ...(options.change ? { change: options.change } : {}),
-        candidate: { ruleYaml: edited, examples: accepted.examples },
+        root, ...provenance(original), ...(options.importing ? { maxExisting: Infinity } : {}), ...(options.change ? { change: options.change } : {}),
+        candidate: { ruleYaml: edited, examples: accepted.documents[0]?.examples ?? accepted.examples },
       });
       if (result.ok) {
         accepted = result.accepted;
@@ -156,7 +158,9 @@ export async function review(
       if (retry !== "y") return 5;
     }
   }
-  for (const file of await saveRule(root, accepted)) console.log(sanitizeTerminal(file));
+  const files = await saveRule(root, accepted, options.exactId ? { exactId: true } : undefined);
+  for (const file of files) console.log(sanitizeTerminal(file));
+  options.onSave?.(files[0]!.split("/").pop()!.replace(/\.yml$/, ""));
   return 0;
 }
 
@@ -184,21 +188,30 @@ export async function accept(root: string, id?: string): Promise<number> {
     throw new ScarlintError("Invalid pending candidate JSON.");
   }
   const yaml = Array.isArray(value?.documents) ? object(value.documents[0])?.yaml : undefined;
-  const examples = object(value?.examples);
+  const primary = Array.isArray(value?.documents) ? object(value.documents[0]) : undefined;
+  const examples = object(primary?.examples ?? value?.examples);
   const strings = (input: unknown): input is string[] =>
     Array.isArray(input) && input.every((entry) => typeof entry === "string");
   if (typeof yaml !== "string" || !strings(examples?.valid) || !strings(examples?.invalid)) {
     throw new ScarlintError("Invalid pending candidate.");
   }
   const result = await verify({
-    root, ...provenance(yaml),
+    root, ...provenance(yaml), allLanguageVariants: value?.exactId === true, ...(provenance(yaml).source === "import" ? { maxExisting: Infinity } : {}),
     candidate: { ruleYaml: yaml, examples: { valid: examples.valid, invalid: examples.invalid } },
   });
   if (!result.ok) {
     console.error(sanitizeTerminal(result.failures.join("\n")));
     return 5;
   }
-  await review(root, keepVerified(result.accepted, yaml), { yes: true, allowExisting: true });
+  if (value?.exactId === true && Array.isArray(value.documents)) {
+    const expected = value.documents.map((entry) => object(entry)?.id);
+    if (expected.some((id) => !result.accepted.documents.some((doc) => doc.id === id))) {
+      console.error("A queued starter variant no longer verifies.");
+      return 5;
+    }
+    result.accepted.documents = result.accepted.documents.filter((doc) => expected.includes(doc.id));
+  }
+  await review(root, keepVerified(result.accepted, yaml), { yes: true, allowExisting: true, exactId: value?.exactId === true });
   await rm(file);
   return 0;
 }

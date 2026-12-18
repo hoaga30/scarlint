@@ -64,6 +64,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | Lệnh | Công dụng |
 | --- | --- |
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn Claude Code, Codex hoặc cả hai để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
+| `import [file...]` | Phân loại tệp hướng dẫn và tạo quy tắc đã kiểm chứng. Hỗ trợ `--agent`, `--timeout` và `--yes`. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
 | `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi và các tệp chưa được theo dõi mà Git không bỏ qua. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
 | `check [paths...] [--json]` hoặc `check --staged [--json]` hoặc `check --since <rev> [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit hoặc trong HEAD từ commit chung với phiên bản đã chỉ định. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
@@ -113,3 +114,14 @@ Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là
 ## Giấy phép và tình trạng
 
 [MIT](LICENSE). Phiên bản đầu v0.1.
+
+## Nhập quy ước hiện có
+
+Chạy `npx scarlint import` để tìm tệp hướng dẫn trong kho mã nguồn, hoặc chỉ định tệp:
+
+```sh
+npx scarlint import AGENTS.md --yes
+```
+
+Lệnh liệt kê quy ước có thể kiểm tra bằng cú pháp, quy ước đã có quy tắc và quy ước không thể kiểm tra. Khi chạy không tương tác và thiếu `--yes`, lệnh chỉ in kế hoạch. Với `--yes`, quy tắc đã kiểm chứng có tối đa 10 chỗ khớp được lưu; quy tắc có nhiều chỗ khớp hơn chờ `scarlint accept`. Tệp hướng dẫn không bị sửa đổi.
+Import: quy tắc tạo mới cần tối đa 4 lần gọi AI, gồm kiểm tra độc lập bằng 3 đoạn mã vi phạm và 3 đoạn mã tuân thủ. Nếu phản hồi không hợp lệ hoặc kết quả không khớp, quy tắc chờ duyệt. Mã thoát là 5 nếu kiểm chứng thất bại, 3 nếu còn quy tắc chờ duyệt, và 0 trong các trường hợp còn lại. Đọc quy tắc trước khi xóa câu hướng dẫn.

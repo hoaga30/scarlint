@@ -66,6 +66,7 @@ The AI can revise a failed candidate using the check failures, up to three total
 | Command | What it does |
 | --- | --- |
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select Claude Code, Codex, or both for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
+| `import [file...]` | Triage instruction files and create verified rules. Supports `--agent`, `--timeout`, `--yes`, and `--verbose`. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
 | `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked and non-ignored untracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
 | `check [paths...] [--json]` or `check --staged [--json]` or `check --since <rev> [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index or in HEAD since the merge base with the given revision. Print findings, including warnings. `--json` prints a JSON array. |
@@ -115,3 +116,13 @@ Keep `sgconfig.yml`, `.scarlint/rules/`, and `.scarlint/tests/`. They are plain 
 ## License and status
 
 [MIT](LICENSE). Early v0.1.
+
+## Import existing conventions
+
+Run `npx scarlint import` to find repository instruction files, or specify files explicitly:
+
+```sh
+npx scarlint import AGENTS.md --yes
+```
+
+Import lists checkable conventions, existing coverage and conventions that cannot be checked by syntax. Without `--yes`, a non-interactive run prints the plan. With `--yes`, verified rules with at most 10 existing matches are saved; rules with more matches await `scarlint accept`. Default instruction file symlinks are followed within the repository and each real file is read once. Explicit paths must be regular files without symlinks. Use `--verbose` to see the triage reasons. Running again with `--yes` generates a new plan, which can differ. Starter rules need no additional AI calls and are offered for project language families. Generated rules use up to four AI calls, including an independent check using three violating and three obeying snippets. Invalid replies or disagreements require pending review. Import exits 5 for verification failures, otherwise 3 when any rule is pending, otherwise 0. The summary counts declined rules. Read the rules before removing instruction sentences. Conventions found to be unexpressible during creation are reported as not checkable. Instruction files are never edited.

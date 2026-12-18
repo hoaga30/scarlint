@@ -12,7 +12,7 @@ test("CLI exposes version and an example per command and rejects conflicting fla
     return result;
   };
   assert.match(cli("--version").stdout, /^\d+\.\d+\.\d+/);
-  for (const name of ["learn", "add", "init", "check", "test", "list", "accept", "prune", "hook"]) {
+  for (const name of ["learn", "import", "add", "init", "check", "test", "list", "accept", "prune", "hook"]) {
     const help = cli(name, "--help");
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, new RegExp(`Example.*scarlint ${name}`));

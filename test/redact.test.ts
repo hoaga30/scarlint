@@ -48,3 +48,9 @@ test("redact covers secret_access_key and bare values but leaves ordinary code a
     assert.equal(redact(text).count, 0, text);
   }
 });
+
+test("redact keeps URL usernames and hosts", () => {
+  assert.deepEqual(redact("postgres://alice:short@localhost/db https://bob:p%40ss@example.com"), {
+    text: "postgres://alice:REDACTED@localhost/db https://bob:REDACTED@example.com", count: 2,
+  });
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- Import independently checks generated rules, filters starters by language, preserves queued starter variants, and reports pending (3) or failed (5) outcomes.
+- Avoid full-text discovery scans during verification; redact URL passwords.
+- Add `scarlint import` to triage instruction files and create verified rules, with a plan and review for existing matches.
+
 ## 0.2.0 (unreleased)
 
 - Add check --since <rev> and use it in generated CI workflows to check newly added lines.

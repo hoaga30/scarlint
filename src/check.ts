@@ -124,7 +124,7 @@ export async function check(root: string, paths: string[], staged: boolean, sinc
       }
     }
   }
-  if (!staged) return scan(root, { config: await scanConfig(root) }, paths);
+  if (!staged) return scan(root, { config: await scanConfig(root) }, paths.length ? paths : ["."]);
   const findings = await changedFindings(root);
   await recordHits(root, findings);
   return findings;

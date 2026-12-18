@@ -87,6 +87,7 @@ export interface RuleDocument {
   language: Language;
   /** Complete ast-grep YAML for this one document, including metadata. */
   yaml: string;
+  examples?: Examples;
 }
 
 export interface AcceptedCandidate {
@@ -100,6 +101,7 @@ export interface AcceptedCandidate {
   filesScanned: number;
   scanMs: number;
   notes: string[];
+  independentFailed?: boolean;
 }
 
 export type VerifyResult =
@@ -120,6 +122,7 @@ export interface VerifyOptions {
 }
 
 export interface LearnOptions {
+  importing?: boolean;
   root: string;
   source: ChangeSource | null;
   description: string;

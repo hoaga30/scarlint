@@ -173,13 +173,13 @@ export const saveRule: SaveRule = async (root, accepted, { exactId = false } = {
       const yaml = parseDocument(entry.yaml);
       if (yaml.errors.length || !isMap(yaml.contents)) throw new ScarlintError("Invalid rule document.");
       yaml.set("id", docId);
-      return { id: docId, yaml: yaml.toString().replace(/^---\r?\n/, "") };
+      return { id: docId, yaml: yaml.toString().replace(/^---\r?\n/, ""), examples: entry.examples ?? accepted.examples };
     });
     if (documents.some((entry) => used.has(entry.id))) continue;
     const rule = `.scarlint/rules/${id}.yml`;
     const entries = documents.map((entry): [string, string] => [
       `.scarlint/tests/${entry.id}-test.yml`,
-      stringify({ id: entry.id, ...accepted.examples }),
+      stringify({ id: entry.id, ...entry.examples }),
     ]);
     if (new Set(entries.map(([file]) => file)).size !== entries.length || !entries.length) {
       throw new ScarlintError("Expected distinct rule documents.");

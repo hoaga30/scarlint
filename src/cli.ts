@@ -22,6 +22,7 @@ const commands = {
     example: 'learn "Avoid unchecked JSON input" --staged',
     options: { commit: str, staged: bool, worktree: bool, "no-diff": bool, agent: str, timeout: str, yes: bool, "allow-existing": bool },
   },
+  import: { syntax: "import [file...] [--agent <name>] [--timeout <s>] [--yes] [--verbose]", example: "import AGENTS.md --yes", options: { agent: str, timeout: str, yes: bool, verbose: bool } },
   add: {
     syntax: "add [id...] [--all]",
     example: "add no-eval",
@@ -86,7 +87,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   // Windows can name one folder two ways (8.3 short names), so compare real paths only.
   const cwd = await realpath(process.cwd());
   const root = async () => realpath(await repoRoot(cwd));
-  const unlimited = command === "check" || command === "add";
+  const unlimited = command === "check" || command === "add" || command === "import";
   if (!unlimited && positionals.length > (["learn", "accept", "hook"].includes(command) ? 1 : 0)) {
     usage(`Unexpected positional arguments for ${command}.`);
   }
@@ -124,6 +125,14 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       return review(repo, result.accepted, {
         yes: flag("yes"), allowExisting: flag("allow-existing"), ...(result.change ? { change: result.change } : {}),
       });
+    }
+    case "import": {
+      const agent = gets("agent") ?? "auto";
+      if (!["auto", "claude", "codex", "grok", "custom"].includes(agent)) usage("Unknown agent.");
+      const timeoutMs = integer(gets("timeout"), 180, "timeout", 1) * 1000;
+      if (timeoutMs > 2_147_483_647) usage("--timeout is too large.");
+      const { importRules } = await import("./import.js");
+      return importRules({ root: await root(), cwd, paths: positionals, verbose: flag("verbose"), agent: agent as AgentName | "auto", timeoutMs, yes: flag("yes"), created: new Date().toISOString().slice(0, 10) });
     }
     case "add": {
       if (flag("all") && positionals.length) usage("Do not combine rule ids with --all.");
@@ -212,4 +221,3 @@ try {
   }
   process.exitCode = error instanceof ScarlintError ? error.exitCode : 1;
 }
-

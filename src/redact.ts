@@ -19,6 +19,10 @@ const bareAssignment = /(\b[\w.-]*(?:password|passwd|secret(?:[_-]?(?:access[_-]
 export const redact: Redact = (input) => {
   let count = 0;
   const text = input
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+(@)/gi, (_match, prefix: string, at: string) => {
+      count++;
+      return prefix + "REDACTED" + at;
+    })
     .replace(privateKey, (match: string) => {
       count++;
       return "REDACTED" + (match.match(/\\?(?:\r\n|\r|\n)/g) ?? []).join("");

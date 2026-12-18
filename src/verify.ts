@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, win32 } from "node:path";
 import { stringify } from "yaml";
 import { languageOf, readScanFile, runRuleTests, scan, scanPrepared } from "./astgrep.js";
-import { git, trackedFiles } from "./git.js";
+import { projectFiles } from "./git.js";
 import { hasSecret } from "./redact.js";
 import { checkRule } from "./schema.js";
 import { ScarlintError, type ChangedFile, type Examples, type Finding, type Hunk, type Language, type RuleDocument, type Touches, type Verify } from "./types.js";
@@ -22,7 +22,7 @@ function safePath(path: string): boolean {
   if (!path || path.includes("\0") || isAbsolute(path) || win32.parse(path).root) return false;
   if (path.split(/[\\/]/).some((part) => part === ".." || part === "." || !part)) return false;
   return process.platform !== "win32" || path.split(/[\\/]/).every((part) =>
-    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part));
+    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9Ã‚Â¹Ã‚Â²Ã‚Â³]|lpt[1-9Ã‚Â¹Ã‚Â²Ã‚Â³])(?:\.|$)/i.test(part));
 }
 
 const collapse = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -99,6 +99,23 @@ function testFailure(error: unknown): string {
     return `${error.message}\n${error.hint}`;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+export async function parseableExamples(work: string, language: Language, examples: Examples): Promise<Examples> {
+  const root = join(work, language);
+  await mkdir(root, { recursive: true });
+  const suffix = dialects.find((dialect) => dialect.language === language)?.suffix ?? "py";
+  const ruleFile = join(root, "errors.yml");
+  await writeFile(ruleFile, stringify({ id: "syntax-error", language, severity: "warning", message: "Syntax error", rule: { kind: "ERROR" } }));
+  const paths = exampleKinds.flatMap((kind) => examples[kind].map((_, i) => `${kind}-${i}.${suffix}`));
+  await Promise.all(exampleKinds.flatMap((kind) => examples[kind].map((code, i) => writeFile(join(root, `${kind}-${i}.${suffix}`), code))));
+  const config = join(root, "sgconfig.yml");
+  await writeFile(config, "ruleDirs: []\n");
+  const errors = new Set((await scan(root, { ruleFile, config }, paths)).map((finding) => finding.file));
+  return {
+    valid: examples.valid.filter((_, i) => !errors.has(`valid-${i}.${suffix}`)),
+    invalid: examples.invalid.filter((_, i) => !errors.has(`invalid-${i}.${suffix}`)),
+  };
 }
 
 async function testDocument(work: string, document: RuleDocument, examples: Examples): Promise<string[]> {
@@ -200,30 +217,139 @@ async function checkDiff(work: string, files: ChangedFile[], rules: string, fail
 
 async function liveFiles(root: string, paths: string[], dest: string, notes: string[], onRead: (path: string, bytes: Buffer) => void): Promise<string[]> {
   const canonicalRoot = await realpath(root);
-  const files = [];
-  for (const path of paths) {
-    if (!safePath(path) || !languageOf(path)) continue;
+  const files: string[] = [];
+  const directories = new Map<string, Promise<unknown>>();
+  async function copy(path: string) {
+    if (!safePath(path) || !languageOf(path)) return;
     const target = join(root, path);
     let bytes;
     try {
-      if (!(await lstat(target)).isFile()) continue;
+      if (!(await lstat(target)).isFile()) return;
       const local = relative(canonicalRoot, await realpath(target));
-      if (!safePath(local)) continue;
+      if (!safePath(local)) return;
       bytes = await readScanFile(root, path);
     } catch (error) {
       if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-        notes.push(`Skipped ${JSON.stringify(path)} in the worktree scan: unable to scan file.`);
+        return { note: `Skipped ${JSON.stringify(path)} in the worktree scan: unable to scan file.` };
       }
-      continue;
+      return;
     }
-    if (!bytes) continue;
+    if (!bytes) return;
     const file = join(dest, path);
-    await mkdir(dirname(file), { recursive: true });
+    const directory = dirname(file);
+    let ready = directories.get(directory);
+    if (!ready) {
+      ready = mkdir(directory, { recursive: true });
+      directories.set(directory, ready);
+    }
+    await ready;
     await writeFile(file, bytes, { flag: "wx" });
-    onRead(path, bytes);
-    files.push(path);
+    return { path, bytes };
+  }
+  for (let index = 0; index < paths.length; index += 32) {
+    const batch = await Promise.allSettled(paths.slice(index, index + 32).map(copy));
+    for (const result of batch) {
+      if (result.status === "rejected") throw result.reason;
+      const entry = result.value;
+      if (entry?.note) notes.push(entry.note);
+      if (entry?.bytes) {
+        onRead(entry.path, entry.bytes);
+        files.push(entry.path);
+      }
+    }
   }
   return files;
+}
+
+type Rule = NonNullable<ReturnType<typeof checkRule>["rule"]>;
+
+async function coverage(work: string, project: string[], rule: Rule, language: Language): Promise<boolean> {
+  const paths = project.filter((path) => languageOf(path) === language);
+  if (!rule.files && !rule.ignores) return paths.length > 0;
+  const root = join(work, "coverage", language);
+  await mkdir(root, { recursive: true });
+  const directory = join(root, ".rules");
+  await mkdir(directory);
+  const ruleFile = join(directory, "coverage.yml");
+  await writeFile(ruleFile, stringify({
+    id: "scarlint-coverage", language, severity: "warning", message: "Coverage",
+    rule: { kind: language === "Python" ? "module" : "program" }, files: rule.files, ignores: rule.ignores,
+  }));
+  const config = join(root, "sgconfig.yml");
+  await writeFile(config, "ruleDirs: [.rules]\n");
+  for (let i = 0; i < paths.length; i += 500) {
+    const batch = paths.slice(i, i + 500);
+    for (const path of batch) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), language === "Python" ? "pass\n" : ";\n");
+    }
+    if ((await scanPrepared(root, { config }, batch)).length) return true;
+    await Promise.all(batch.map((path) => rm(join(root, path))));
+  }
+  return false;
+}
+
+async function verifyVariants(work: string, rules: string, project: string[], rule: Rule, examples: Examples,
+  runnable: boolean, allLanguageVariants: boolean, created: string, source: string, hasChange: boolean,
+  documents: RuleDocument[], failures: string[], notes: string[]): Promise<void> {
+  const languages = new Set(project.map(languageOf));
+  const variants: { id: string; language: Language }[] = [{ id: rule.id, language: rule.language }];
+  if (rule.language !== "Python") {
+    for (const { language, suffix } of dialects) {
+      if (language !== rule.language && (allLanguageVariants || languages.has(language))) variants.push({ id: `${rule.id}-${suffix}`, language });
+    }
+  }
+  const currentMetadata = rule.metadata;
+  const metadata = {
+    ...(currentMetadata && typeof currentMetadata === "object" && !Array.isArray(currentMetadata) ? currentMetadata : {}),
+    scarlint: { created, source, verified: hasChange ? "diff" : "examples" },
+  };
+  for (const variant of variants) {
+    const doc = { ...variant, yaml: stringify({ ...rule, ...variant, metadata }), examples };
+    let testErrors: string[] = [];
+    if (runnable) {
+      try {
+        const parsedExamples = await parseableExamples(join(work, "syntax"), doc.language, examples);
+        if (doc.id === rule.id) {
+          for (const kind of exampleKinds) {
+            if (parsedExamples[kind].length !== examples[kind].length) {
+              testErrors.push(`Some ${kind} examples do not parse in ${doc.language}.`);
+            }
+          }
+        } else {
+          doc.examples = parsedExamples;
+          if (!doc.examples.invalid.length) {
+            const reason = `No ${doc.language} version: no invalid example parses in that dialect.`;
+            if (doc.language !== "JavaScript" && await coverage(work, project, rule, doc.language)) {
+              failures.push(`${reason} Provide examples that parse in both TypeScript and Tsx.`);
+            } else notes.push(reason);
+            continue;
+          }
+          if (!doc.examples.valid.length) {
+            throw new ScarlintError("No valid example parses in this dialect. Provide examples that parse in both TypeScript and Tsx.");
+          }
+        }
+        testErrors.push(...await testDocument(join(work, "tests"), doc, doc.examples));
+      } catch (error) {
+        testErrors = [testFailure(error)];
+      }
+    }
+    if (testErrors.length) {
+      if (doc.id !== rule.id) {
+        if (doc.language === "JavaScript" && testErrors.some((error) => /invalid (?:node )?kind|unknown (?:node )?kind|not a valid kind|kind[^\n]*is invalid/i.test(error))) {
+          notes.push("No JavaScript version: the rule uses syntax that JavaScript does not have.");
+          continue;
+        }
+        const reason = `No ${doc.language} version: ${testErrors.join("\n")}${doc.language === "JavaScript" ? "" : "\nProvide examples that parse in both TypeScript and Tsx."}`;
+        if (await coverage(work, project, rule, doc.language)) failures.push(reason);
+        else notes.push(reason);
+        continue;
+      }
+      failures.push(...testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`));
+    }
+    await writeFile(join(rules, `${doc.id}.yml`), doc.yaml);
+    documents.push(doc);
+  }
 }
 
 export const verify: Verify = async ({ root, candidate, change, source, created, maxExisting = DEFAULT_MAX_EXISTING, allLanguageVariants = false }) => {
@@ -244,39 +370,8 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
   try {
     const rules = join(work, "rules");
     await mkdir(rules);
-    const tracked = await trackedFiles(root);
-    const languages = new Set<Language | null>(tracked.map(languageOf));
-    const variants: { id: string; language: Language }[] = [{ id: rule.id, language: rule.language }];
-    if (rule.language !== "Python") {
-      for (const { language, suffix } of dialects) {
-        if (language !== rule.language && (allLanguageVariants || languages.has(language))) variants.push({ id: `${rule.id}-${suffix}`, language });
-      }
-    }
-    const currentMetadata = rule.metadata;
-    const metadata = {
-      ...(currentMetadata && typeof currentMetadata === "object" && !Array.isArray(currentMetadata) ? currentMetadata : {}),
-      scarlint: { created, source, verified: change ? "diff" : "examples" },
-    };
-    for (const variant of variants) {
-      const doc = { ...variant, yaml: stringify({ ...rule, ...variant, metadata }) };
-      let testErrors: string[] = [];
-      if (runnable) {
-        try {
-          testErrors = await testDocument(join(work, "tests"), doc, candidate.examples);
-        } catch (error) {
-          testErrors = [testFailure(error)];
-        }
-      }
-      if (testErrors.length) {
-        if (doc.id !== rule.id) {
-          notes.push(`No ${doc.language} version: rule or examples failed.`);
-          continue;
-        }
-        failures.push(...testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`));
-      }
-      await writeFile(join(rules, `${doc.id}.yml`), doc.yaml);
-      documents.push(doc);
-    }
+    const project = (await projectFiles(root)).filter((path) => safePath(path) && !path.split("/").some((part) => part.startsWith(".")));
+    await verifyVariants(work, rules, project, rule, candidate.examples, runnable, allLanguageVariants, created, source, Boolean(change), documents, failures, notes);
     if (change && !unsafe.size) {
       try {
         await checkDiff(work, change.files, rules, failures);
@@ -285,21 +380,21 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
       }
     }
     try {
-      const untracked = (await git(root, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").slice(0, -1);
       const scannedLanguages = new Set(documents.map(({ language }) => language));
       const snapshot = join(work, "worktree");
       await mkdir(snapshot);
       const hunks = new Map<string, Hunk[]>();
       const changed = new Map(change?.files.map((file) => [file.path, file]));
-      const eligible = [...new Set([...tracked, ...untracked])].filter((path) => scannedLanguages.has(languageOf(path)!));
+      const eligible = project.filter((path) => scannedLanguages.has(languageOf(path)!));
       const paths = await liveFiles(root, eligible, snapshot, notes, (path, bytes) => {
         const file = changed.get(path);
         if (file && bytes.toString("utf8").replace(/\r\n/g, "\n") === file.after.replace(/\r\n/g, "\n")) {
           hunks.set(path, file.hunks);
         }
       });
-      filesScanned = paths.length;
-      existing = (await scanPrepared(snapshot, { config: await isolatedConfig(snapshot, rules) }, paths)).filter((finding) =>
+      const scanPaths = paths;
+      filesScanned = scanPaths.length;
+      existing = (await scanPrepared(snapshot, { config: await isolatedConfig(snapshot, rules) }, scanPaths)).filter((finding) =>
         !touches(finding, hunks.get(finding.file) ?? [], "new"),
       ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
       if (existing.length > maxExisting) {
@@ -309,6 +404,8 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
     } catch (error) {
       failures.push(`Could not scan the worktree: ${testFailure(error)}`);
     }
+  } catch (error) {
+    failures.push(`Could not verify the rule: ${testFailure(error)}`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -321,3 +418,30 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
     },
   };
 };
+
+export async function independentCheck(document: RuleDocument, examples: Examples): Promise<string[]> {
+  const work = await mkdtemp(join(tmpdir(), "scarlint-independent-"));
+  try {
+    const parsed = await parseableExamples(work, document.language, examples);
+    const rule = checkRule(document.yaml).rule!;
+    delete rule.files;
+    delete rule.ignores;
+    const root = join(work, document.language);
+    const ruleFile = join(root, "independent.yml");
+    await writeFile(ruleFile, stringify(rule));
+    const suffix = dialects.find((entry) => entry.language === document.language)?.suffix ?? "py";
+    const failures: string[] = [];
+    for (const kind of exampleKinds) {
+      if (parsed[kind].length < 2) failures.push("Too few parseable " + kind + " snippets.");
+      const paths = parsed[kind].map((_, i) => "independent-" + kind + "-" + i + "." + suffix);
+      await Promise.all(paths.map((path, i) => writeFile(join(root, path), parsed[kind][i]!)));
+      const matches = new Set((await scan(root, { ruleFile, config: join(root, "sgconfig.yml") }, paths)).map(({ file }) => file));
+      for (const [i, path] of paths.entries()) {
+        if (matches.has(path) !== (kind === "invalid")) failures.push((kind === "invalid" ? "Violates but unmatched: " : "Obeys but matched: ") + JSON.stringify(parsed[kind][i]));
+      }
+    }
+    return failures;
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}

@@ -7,6 +7,9 @@ import test, { type TestContext } from "node:test";
 import { collectChange } from "../src/git.js";
 import type { Candidate, VerifyOptions } from "../src/types.js";
 import { touches, verify } from "../src/verify.js";
+import { saveRule, scanConfig } from "../src/store.js";
+import { runRuleTests } from "../src/astgrep.js";
+import { check } from "../src/check.js";
 
 const candidate: Candidate = {
   ruleYaml: "id: no-legacy\nlanguage: TypeScript\nseverity: warning\nmessage: Avoid the legacy call.\nrule:\n  pattern: legacy($ARG)\n",
@@ -92,18 +95,42 @@ test("verify respects relative files globs in snapshots and keeps diverging work
   if (result.ok) assert.deepEqual(result.accepted.existing.map(({ file, line }) => [file, line]), [["src/a.ts", 1]]);
 });
 
-test("verify drops a variant that fails the primary examples with a note", async (t) => {
+test("verify drops a variant with no parseable invalid examples with a note", async (t) => {
   const opts = await repository(t, { "live.tsx": "modern(1);", "live.js": "modern(2);" });
   const typed = {
-    ruleYaml: candidate.ruleYaml.replace("pattern: legacy($ARG)", "kind: interface_declaration"),
-    examples: { valid: ["const a = 1;", "const b = 2;"], invalid: ["interface X {}", "interface Y { x: number; }"] },
+    ruleYaml: candidate.ruleYaml.replace("pattern: legacy($ARG)", "kind: as_expression"),
+    examples: { valid: ["const a = 1;", "const b = 2;"], invalid: ["const x = value as X;", "const y = other as number;"] },
   };
   const result = await verify({ ...opts, candidate: typed });
   assert.equal(result.ok, true, JSON.stringify(result));
   if (result.ok) {
     assert.deepEqual(result.accepted.documents.map(({ id }) => id), ["no-legacy", "no-legacy-tsx"]);
-    assert.deepEqual(result.accepted.notes, ["No JavaScript version: rule or examples failed."]);
+    assert.deepEqual(result.accepted.notes, ["No JavaScript version: no invalid example parses in that dialect."]);
   }
+});
+
+test("verify filters JSX examples per dialect and saves runnable tests", async (t) => {
+  const opts = await repository(t, { "live.ts": "legacy(1);", "live.tsx": "modern(2);", ".yarn/releases/hidden.ts": "legacy(3);" });
+  const mixed = {
+    ruleYaml: candidate.ruleYaml.replace("TypeScript", "Tsx").replace("warning", "error") + "files: ['**/*.ts', '**/*.tsx']\n",
+    examples: { valid: candidate.examples.valid, invalid: ["const view = <div>{legacy(3)}</div>;", ...candidate.examples.invalid] },
+  };
+  const result = await verify({ ...opts, candidate: mixed });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.deepEqual(result.accepted.documents.map(({ language }) => language), ["Tsx", "TypeScript"]);
+  assert.deepEqual(result.accepted.documents[1]?.examples, candidate.examples);
+  assert.deepEqual(result.accepted.existing.map(({ file }) => file), ["live.ts"]);
+  await saveRule(opts.root, result.accepted);
+  assert.equal((await runRuleTests(await scanConfig(opts.root))).ok, true);
+  assert.deepEqual((await check(opts.root, [], false)).map(({ file, severity }) => [file, severity]), [["live.ts", "error"]]);
+  await writeFile(join(opts.root, "live.ts"), "legacy(2);");
+  execFileSync("git", ["add", "--", "live.ts"], { cwd: opts.root });
+  assert.deepEqual((await check(opts.root, [], true)).map(({ file, severity }) => [file, severity]), [["live.ts", "error"]]);
+  const jsxOnly = { ...mixed, examples: { valid: ["const a = <div />;", "const b = <span />;"], invalid: ["const a = <div>{legacy(1)}</div>;", "const b = <span>{legacy(2)}</span>;"] } };
+  const rejected = await verify({ ...opts, candidate: jsxOnly });
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) assert.match(rejected.failures.join("\n"), /examples that parse in both TypeScript and Tsx/);
 });
 
 test("verify ignores the repository's ast-grep config and keeps repo-relative globs", async (t) => {

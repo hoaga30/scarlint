@@ -15,7 +15,7 @@ function pinnedToFiles(ruleYaml: string): boolean {
   return Array.isArray(files) && files.length > 0 && files.every((file) => typeof file === "string" && !/[*?[{]/.test(file));
 }
 
-export const learn: Learn = async ({ root, source, description, agent: name, timeoutMs, created, log }, deps) => {
+export const learn: Learn = async ({ root, source, description, agent: name, timeoutMs, created, log, importing }, deps) => {
   if (!source && !description.trim()) {
     throw new ScarlintError("Provide a description when learning without a diff.", undefined, 2);
   }
@@ -50,7 +50,7 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
     if (reply && change && !description.trim() && pinnedToFiles(reply.candidate.ruleYaml)) {
       failures = ["files names only single files. Use folder globs if the mistake can recur elsewhere, otherwise return not_expressible."];
     } else if (reply) {
-      const result = await verify({ root, candidate: reply.candidate, ...(change ? { change } : {}), source: label, created });
+      const result = await verify({ root, candidate: reply.candidate, ...(change ? { change } : {}), source: importing ? "import" : label, created, ...(importing ? { maxExisting: Infinity } : {}) });
       if (result.ok) return { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
       failures = result.failures;
     }

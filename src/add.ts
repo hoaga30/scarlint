@@ -7,7 +7,7 @@ import { listRules, saveRule } from "./store.js";
 import { ScarlintError, type Language } from "./types.js";
 import { DEFAULT_MAX_EXISTING, verify } from "./verify.js";
 
-function fields(rule: StarterRule) {
+export function fields(rule: StarterRule) {
   const doc = parseDocument(rule.candidate.ruleYaml);
   const id = doc.get("id");
   const message = doc.get("message");
@@ -49,7 +49,7 @@ export async function addRules(root: string, ids: string[], all: boolean, create
   const verified = [];
   for (let index = 0; index < selected.length; index += 4) {
     verified.push(...await Promise.allSettled(selected.slice(index, index + 4).map(({ id, candidate }) =>
-      installed.has(id) ? undefined : verify({ root, candidate, source: "starter", created, maxExisting: Infinity, allLanguageVariants: true }),
+      installed.has(id) ? undefined : verifyStarter(root, candidate, created),
     )));
   }
   let exitCode = 0;
@@ -83,4 +83,8 @@ export async function addRules(root: string, ids: string[], all: boolean, create
   }
   if (saved) console.log("Rules saved in .scarlint/rules.");
   return exitCode;
+}
+
+export function verifyStarter(root: string, candidate: StarterRule["candidate"], created: string, source = "starter") {
+  return verify({ root, candidate, source, created, maxExisting: Infinity, allLanguageVariants: true });
 }
