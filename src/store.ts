@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMap, isSeq, parseAllDocuments, parseDocument, stringify } from "yaml";
@@ -32,11 +32,13 @@ export async function readOptional(file: string): Promise<string | undefined> {
 }
 
 export async function atomicWrite(file: string, content: string, exclusive = false, mode?: number): Promise<void> {
+  const previousMode = exclusive ? undefined : await lstat(file).then(stat => stat.mode & 0o7777).catch(error => { if (!missing(error)) throw error; });
   const temporary = `${file}.${randomUUID()}.tmp`;
   const handle = await open(temporary, "wx", mode);
   try {
     try {
       await handle.writeFile(content);
+      if (previousMode !== undefined) await handle.chmod(previousMode);
     } finally {
       await handle.close();
     }
@@ -138,7 +140,7 @@ export const ensureLayout: EnsureLayout = async (root) => {
 const idPattern = /^[a-z][a-z0-9-]*$/;
 
 export function requireId(id: string): void {
-  if (id === "scarlint-suppression" || !idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
+  if (id === "scarlint-suppression" || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) || !idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
 }
 
 export async function ruleFiles(root: string): Promise<string[]> {
@@ -256,3 +258,4 @@ export const recordHits: RecordHits = async (root, findings) => {
     // Hit counts must never break a check.
   }
 };
+

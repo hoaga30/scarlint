@@ -1,4 +1,4 @@
-import { redact } from "./redact.js";
+﻿import { redact } from "./redact.js";
 import { randomUUID } from "node:crypto";
 import { extract } from "./prompt.js";
 import { object } from "./store.js";
@@ -20,6 +20,7 @@ export interface Item {
   line: number;
   quote: string;
   context: string;
+  heading?: string;
   reason: string;
   verdict: "rule" | "starter" | "covered" | "not_checkable";
   id?: string;
@@ -84,7 +85,7 @@ function validate(value: unknown, files: InstructionFile[], installed: Set<strin
   const heading = lines.slice(0, index).reverse().find((text) => /^\s*#{1,6}\s+/.test(text));
   const nearby = lines.slice(Math.max(0, index - 3), index + 4);
   const context = [...(heading && !nearby.includes(heading) ? [heading] : []), ...nearby].join("\n");
-  const base = { file, line: corrected, quote, reason, context };
+  const base = { file, line: corrected, quote, reason, context, heading: heading ?? "" };
   if (verdict === "rule" && typeof description === "string"
       && description.trim().length >= 10 && description.length <= 500) {
     return { ...base, verdict, description };
@@ -183,3 +184,4 @@ export function parseFit(raw: string) {
   }
   throw new Error("Invalid fit review reply.");
 }
+

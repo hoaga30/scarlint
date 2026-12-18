@@ -39,6 +39,10 @@ Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. sca
 
 5. Commit `package.json`, the lockfile, `sgconfig.yml`, `.scarlint/` and any generated agent settings or workflow, so that everyone who clones the repo gets the rules.
 
+For Gemini CLI, run `npx scarlint init --agent gemini` to set up the hook in `.gemini/settings.json`. The hook follows the Gemini CLI documentation and has yet to be tried with the real Gemini CLI.
+
+scarlint saves rules in `.scarlint/rules/`, tests in `.scarlint/tests/`, and discarded import decisions in `.scarlint/discarded.json` when there are any. Its `.scarlint/.gitignore` keeps the local queue (`pending/`) and hit counts (`state.json`) out of Git.
+
 The pre-commit hook lives in `.git/hooks`, so each person runs `npx scarlint init` once after cloning. It uses the installed package and needs `npm ci` first. npm may warn that the install script of `@ast-grep/cli` did not run; scarlint works without it.
 
 To try an unreleased version, in a clone of scarlint run `npm ci`, `npm run build`, and `npm pack`. In your project, install the resulting tarball with `npm install -D "/path/to/scarlint-<version>.tgz"`, then start at step 2.
@@ -65,17 +69,20 @@ The AI can revise a failed candidate using the check failures, up to three total
 
 | Command | What it does |
 | --- | --- |
-| `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select Claude Code, Codex, or both for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
-| `import [file...]` | Triage instruction files and create verified rules. Supports `--agent`, `--timeout`, `--yes`, and `--verbose`. |
+| `init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select agents for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
+| `import [file...]` | Triage instruction files and create verified rules. Supports `--agent`, `--timeout`, `--yes`, `--verbose`, and `--again`. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
 | `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked and non-ignored untracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
 | `check [paths...] [--json]` or `check --staged [--json]` or `check --since <rev> [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index or in HEAD since the merge base with the given revision. Print findings, including warnings. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
 | `list` | Show rule ID, language, severity, creation date, source, and how many times each rule triggered during staged checks or hooks on this machine (one count per finding, not the number of matches in the code). |
-| `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches, then save it. Accepting a rule also accepts the existing matches it showed; they do not block commits until someone changes those lines. |
+| `pending` | List candidates waiting for review, sorted by ID. |
+| `review [id...]` | Review the queue or selected candidates in a terminal. |
+| `accept <id...>` | Recheck and save one or more candidates. Existing matches can stay without blocking commits until someone changes those lines. |
+| `discard <id...>` | Remove one or more candidates from the queue and record decisions for imported instructions. |
 | `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
-| `hook claude` or `hook codex` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
-| `doctor` | Check Git, ast-grep, rules, rule tests, hooks, and a sample violation. |
+| `hook claude`, `hook codex`, or `hook gemini` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
+| `doctor` | Check Git, ast-grep, rules, rule tests, hooks, and a sample violation. Show the number of pending candidates. |
 | `--help`, `<command> --help`, `--version` | Show usage, command help, or version. `-h` also shows help. |
 
 Some shells replace exit codes: `powershell -Command` turns every failure into `1`.
@@ -87,7 +94,7 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `2` | Invalid usage, or findings from an agent hook. |
 | `3` | Candidate saved for later review. |
 | `4` | The mistake cannot be expressed as a rule. |
-| `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify the candidate, or `add` could not verify a starter rule. |
+| `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify a candidate, or `add` could not verify a starter rule. |
 
 ## Suppressing a rule
 
@@ -105,7 +112,9 @@ The built-in AI CLIs run in a temporary directory, with tools disabled or read-o
 
 ## Keep the rules without scarlint
 
-Keep `sgconfig.yml`, `.scarlint/rules/`, and `.scarlint/tests/`. They are plain ast-grep files. Run `ast-grep scan` and `ast-grep test --skip-snapshot-tests` from the repository root. To remove scarlint, remove its dependency, its entries in the Git and agent hooks, and the GitHub Actions workflow it created if you enabled it.
+Keep `sgconfig.yml`, `.scarlint/rules/`, and `.scarlint/tests/`. They are plain ast-grep files. Run `ast-grep scan` and `ast-grep test --skip-snapshot-tests` from the repository root.
+
+To remove scarlint, remove its dependency and its entries in the Git pre-commit hook and any agent settings you enabled (`.claude/settings.json`, `.codex/hooks.json`, or `.gemini/settings.json`). Remove `.github/workflows/scarlint.yml` if scarlint created it. You can also remove `.scarlint/discarded.json`, `.scarlint/pending/`, `.scarlint/state.json`, and `.scarlint/.gitignore` entries for the queue and hit counts.
 
 ## Alternatives
 
@@ -113,9 +122,9 @@ Keep `sgconfig.yml`, `.scarlint/rules/`, and `.scarlint/tests/`. They are plain 
 - Semgrep scans code with its own rule format and rule catalog.
 - Write ast-grep rules by hand if you want to define patterns and examples directly.
 
-## License and status
+## License
 
-[MIT](LICENSE). Early v0.1.
+[MIT](LICENSE).
 
 ## Import existing conventions
 
@@ -125,6 +134,23 @@ Run `npx scarlint import` to find repository instruction files, or specify files
 npx scarlint import AGENTS.md --yes
 ```
 
-With `--yes`, import automatically saves verified rules with at most 10 existing matches when assessment succeeds. For generated rules that pass the independent check, a remaining `misses_violation` objection on the final attempt is displayed as a `May miss:` note and allows saving. Earlier objections are fed back for another attempt. False positives (`flags_allowed`), unstated names, contradictory messages, failed independent checks and failed or invalid fit replies queue verified candidates for `scarlint accept`. Starter rules with sustained fit objections also queue. Broken or cyclic default symlinks are skipped with a message. Explicit symlinks, `sgconfig.yml` and files under `.scarlint/` are refused as instruction files.
+With `--yes`, import automatically saves verified rules with at most 10 existing matches when assessment succeeds. For generated rules that pass the independent check, a remaining `misses_violation` objection on the final attempt is displayed as a `May miss:` note and allows saving. Earlier objections are fed back for another attempt. False positives (`flags_allowed`), unstated names, contradictory messages, failed independent checks and failed or invalid fit replies put verified candidates in the review queue. Starter rules with sustained fit objections also queue. Broken or cyclic default symlinks are skipped with a message. Explicit symlinks, `sgconfig.yml` and files under `.scarlint/` are refused as instruction files.
 
-Import lists checkable conventions, existing coverage and conventions that cannot be checked by syntax. Without `--yes`, a non-interactive run prints the plan. Default instruction file symlinks are followed within the repository and each real file is read once. Explicit paths must be regular files without symlinks. Use `--verbose` to see the triage reasons. Running again with `--yes` generates a new plan, which can differ. Starter rules are offered for project language families and receive one fit review. Generated rules use up to seven AI calls across three attempts, reusing three independent violating and three obeying snippets and reviewing the fit of each verified rule YAML and up to five existing matches. Assessment failures feed the next attempt. Code objections are checked by scanning the snippet. Both checks receive the quoted sentence, nearest heading and up to three surrounding lines on either side. Rule generation also receives this context, and interactive review displays it. Verification scans validated worktree files in place using an isolated configuration when there is no diff or rule path glob. Rules with path globs and diff verification retain the snapshot. Import exits 5 for verification failures, otherwise 3 when any rule is pending, otherwise 0. The summary counts declined rules. Read the rules before removing instruction sentences. Conventions found to be unexpressible during creation are reported as not checkable. Instruction files are never edited.
+Import lists checkable conventions, existing coverage and conventions that cannot be checked by syntax. Without `--yes`, a non-interactive run prints the plan. Default instruction file symlinks are followed within the repository and each real file is read once. Explicit paths must be regular files without symlinks. Use `--verbose` to see the triage reasons. Starter rules are offered for project language families and receive one fit review. Generated rules use up to seven AI calls across three attempts, reusing three independent violating and three obeying snippets and reviewing the fit of each verified rule YAML and up to five existing matches. Assessment failures feed the next attempt. Code objections are checked by scanning the snippet. Both checks receive the quoted sentence, nearest heading and up to three surrounding lines on either side. Rule generation also receives this context, and interactive review displays it. Verification scans validated worktree files in place using an isolated configuration when there is no diff or rule path glob. Rules with path globs and diff verification retain the snapshot. Import exits 5 for verification failures, otherwise 3 when any rule is pending, otherwise 0. The summary counts declined rules. Read the rules before removing instruction sentences. Conventions found to be unexpressible during creation are reported as not checkable. Instruction files are never edited.
+
+## Work through the queue
+
+- `npx scarlint pending` lists candidates by ID, with the source instruction when available, the rule message, why it is waiting, and the existing match count.
+- `npx scarlint review [id...]` walks the whole queue or the selected candidates in a terminal. Choose accept, discard, skip, or quit. A failed recheck leaves the candidate in the queue and review continues.
+- `npx scarlint accept <id...>` rechecks and saves candidates. `npx scarlint discard <id...>` removes candidates and records decisions for imported instructions. Both check all IDs before making changes.
+
+For example, using IDs from `pending`:
+
+```sh
+npx scarlint pending
+npx scarlint review no-console-log
+npx scarlint accept no-eval no-debugger
+npx scarlint discard no-alert
+```
+
+Commit `.scarlint/discarded.json` to share discard decisions with your team. On the next import, a pending or discarded candidate marks its whole instruction sentence as handled. Import matches the source file, nearest heading, and normalized sentence. A change to any of these makes the instruction new. Use `npx scarlint import --again` to ignore the queue and past discard decisions for that run.

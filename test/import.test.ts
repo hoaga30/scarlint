@@ -201,7 +201,7 @@ test("reserved files are refused and unresolved default links are skipped", asyn
 test("triage retains distinct rules sharing one quote", () => {
   const second = { ...rule, description: "Ban interfaces in every file" };
   const result = parseTriage(reply([rule, second, rule]), files, [], []);
-  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second].map(item => ({ ...item, file: "AGENTS.md" })));
+  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second].map(item => ({ ...item, file: "AGENTS.md", heading: "" })));
   assert.equal(result.dropped, 1);
 });
 
@@ -250,6 +250,7 @@ test("triage context uses corrected line and nearest heading", () => {
   const result = parseTriage(reply([rule]), [{ file: "AGENTS.md", lines }], [], []);
   assert.equal(result.items[0]!.line, 8);
   assert.equal(result.items[0]!.context, ["## Scope", ...lines.slice(4, 11)].join("\n"));
+  assert.equal(result.items[0]!.heading, "## Scope");
 });
 
 test("fit review saves only fitting rules", async (t) => {
@@ -424,4 +425,74 @@ test("discovery reports dangling directory links and preserves operational exit 
   } finally {
     await chmod(join(root, "AGENTS.md"), 0o600);
   }
+});
+
+test("handled import sentences cost no calls, but new scope, file, edit and --again create rules", async t => {
+  const { ensureLayout } = await import("../src/store.js");
+  const { discard } = await import("../src/queue.js");
+  const root = await mkdtemp(join(tmpdir(), "scarlint handled "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  await ensureLayout(root);
+  await writeFile(join(root, "source.ts"), "bad();\n".repeat(11));
+  const opts = { root, cwd: root, paths: ["AGENTS.md"], yes: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
+  let calls = 0;
+  let quote = "Avoid bad calls";
+  let line = 1;
+  const agent = fake(prompt => {
+    calls++;
+    return prompt.includes("_BEGIN_FILES>>>") ? reply([{ ...rule, quote, line }]) :
+      prompt.includes("_BEGIN_SENTENCE>>>") ? independent :
+      prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : candidate;
+  });
+  const run = (extra = {}) => importRules({ ...opts, ...extra }, { agent });
+  const output: string[] = [];
+  t.mock.method(console, "log", (message: string) => output.push(message));
+  await writeFile(join(root, "AGENTS.md"), quote);
+  assert.equal(await run(), 3);
+  const pending = join(root, ".scarlint/pending/no-bad.json");
+  const original = await readFile(pending, "utf8");
+  calls = 0;
+  assert.equal(await run(), 0);
+  assert.equal(calls, 0);
+  assert.match(output.join("\n"), /waiting for review/);
+  assert.equal(await readFile(pending, "utf8"), original);
+  await discard(root, ["no-bad"]);
+  assert.equal(await run(), 0);
+  assert.equal(calls, 0);
+  assert.match(output.join("\n"), /discarded earlier/);
+  await assert.rejects(readFile(pending), { code: "ENOENT" });
+  assert.equal(await run({ again: true }), 3);
+  await discard(root, ["no-bad"]);
+  line = 2;
+  await writeFile(join(root, "AGENTS.md"), "# New scope\n" + quote);
+  assert.equal(await run(), 3);
+  await discard(root, ["no-bad"]);
+  line = 1;
+  await writeFile(join(root, "OTHER.md"), quote);
+  assert.equal(await run({ paths: ["OTHER.md"] }), 3);
+  await discard(root, ["no-bad"]);
+  quote = "Avoid bad calls everywhere";
+  await writeFile(join(root, "AGENTS.md"), quote);
+  assert.equal(await run(), 3);
+  assert.equal(JSON.parse(await readFile(pending, "utf8")).instruction.sentence, quote);
+});
+
+test("discarded first sentence does not prevent another sentence selecting the same starter", async t => {
+  const { discard } = await import("../src/queue.js");
+  const root = await mkdtemp(join(tmpdir(), "scarlint starter decisions "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  await writeFile(join(root, "source.ts"), "eval('x');\n".repeat(11));
+  const opts = { root, cwd: root, paths: [], yes: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
+  const first = { ...entry(2, "starter", { id: "no-eval" }), line: 1 };
+  const second = { ...first, line: 2, quote: "Avoid eval everywhere" };
+  await writeFile(join(root, "AGENTS.md"), first.quote!);
+  const agent = fake(prompt => prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : reply([first]));
+  assert.equal(await importRules(opts, { agent }), 3);
+  await discard(root, ["no-eval"]);
+  await writeFile(join(root, "AGENTS.md"), first.quote + "\n" + second.quote);
+  assert.equal(await importRules(opts, { agent: fake(prompt => prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : reply([first, second])) }), 3);
+  const queued = JSON.parse(await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8"));
+  assert.equal(queued.instruction.sentence, second.quote);
 });

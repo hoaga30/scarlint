@@ -1,4 +1,5 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
+import { discard } from "./queue.js";
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -10,7 +11,7 @@ import { repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { init } from "./init.js";
 import { prune } from "./prune.js";
-import { accept, review, sanitizeTerminal } from "./review.js";
+import { acceptMany, listPending, reviewQueue, review, sanitizeTerminal } from "./review.js";
 import { listRules, scanConfig } from "./store.js";
 import { ScarlintError, type AgentName, type ChangeSource } from "./types.js";
 
@@ -22,23 +23,26 @@ const commands = {
     example: 'learn "Avoid unchecked JSON input" --staged',
     options: { commit: str, staged: bool, worktree: bool, "no-diff": bool, agent: str, timeout: str, yes: bool, "allow-existing": bool },
   },
-  import: { syntax: "import [file...] [--agent <name>] [--timeout <s>] [--yes] [--verbose]", example: "import AGENTS.md --yes", options: { agent: str, timeout: str, yes: bool, verbose: bool } },
+  import: { syntax: "import [file...] [--agent <name>] [--timeout <s>] [--yes] [--verbose] [--again]", example: "import AGENTS.md --yes", options: { agent: str, timeout: str, yes: bool, verbose: bool, again: bool } },
   add: {
     syntax: "add [id...] [--all]",
     example: "add no-eval",
     options: { all: bool },
   },
   init: {
-    syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init",
+    syntax: "init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]", example: "init",
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
   check: { syntax: "check [paths... | --staged | --since <rev>] [--json]", example: "check --staged", options: { staged: bool, since: str, json: bool } },
   doctor: { syntax: "doctor", example: "doctor", options: {} },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
-  accept: { syntax: "accept [id]", example: "accept no-unsafe-calls", options: {} },
+  accept: { syntax: "accept [id...]", example: "accept no-unsafe-calls", options: {} },
+  pending: { syntax: "pending", example: "pending", options: {} },
+  review: { syntax: "review [id...]", example: "review", options: {} },
+  discard: { syntax: "discard <id...>", example: "discard no-eval", options: {} },
   prune: { syntax: "prune [--days <days>] [--apply] [--yes]", example: "prune --days 90", options: { days: str, apply: bool, yes: bool } },
-  hook: { syntax: "hook claude|codex", example: "hook codex", options: {} },
+  hook: { syntax: "hook claude|codex|gemini", example: "hook codex", options: {} },
 };
 
 function usage(message: string): never {
@@ -87,7 +91,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   // Windows can name one folder two ways (8.3 short names), so compare real paths only.
   const cwd = await realpath(process.cwd());
   const root = async () => realpath(await repoRoot(cwd));
-  const unlimited = command === "check" || command === "add" || command === "import";
+  const unlimited = command === "check" || command === "add" || command === "import" || ["accept", "discard", "review"].includes(command);
   if (!unlimited && positionals.length > (["learn", "accept", "hook"].includes(command) ? 1 : 0)) {
     usage(`Unexpected positional arguments for ${command}.`);
   }
@@ -132,7 +136,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       const timeoutMs = integer(gets("timeout"), 180, "timeout", 1) * 1000;
       if (timeoutMs > 2_147_483_647) usage("--timeout is too large.");
       const { importRules } = await import("./import.js");
-      return importRules({ root: await root(), cwd, paths: positionals, verbose: flag("verbose"), agent: agent as AgentName | "auto", timeoutMs, yes: flag("yes"), created: new Date().toISOString().slice(0, 10) });
+      return importRules({ root: await root(), cwd, paths: positionals, verbose: flag("verbose"), again: flag("again"), agent: agent as AgentName | "auto", timeoutMs, yes: flag("yes"), created: new Date().toISOString().slice(0, 10) });
     }
     case "add": {
       if (flag("all") && positionals.length) usage("Do not combine rule ids with --all.");
@@ -140,7 +144,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     }
     case "init": {
       const agents = gets("agent")?.split(",").map((name) => {
-        if (name !== "claude" && name !== "codex") usage("Init agents must be claude or codex.");
+        if (name !== "claude" && name !== "codex" && name !== "gemini") usage("Init agents must be claude, codex or gemini.");
         return name;
       }) ?? [];
       for (const message of await init(await root(), {
@@ -189,7 +193,14 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       return 0;
     }
     case "accept":
-      return accept(await root(), positionals[0]);
+      return acceptMany(await root(), positionals);
+    case "pending": return listPending(await root());
+    case "review":
+      if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ScarlintError("Review requires a terminal. Use pending, accept or discard.", undefined, 2);
+      return reviewQueue(await root(), positionals);
+    case "discard":
+      if (!positionals.length) usage("Discard requires an id.");
+      return discard(await root(), positionals);
     case "prune": {
       const days = integer(gets("days"), 90, "days", 0);
       await prune(await root(), { days, apply: flag("apply"), yes: flag("yes") });
@@ -197,7 +208,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     }
     case "hook": {
       const agent = positionals[0];
-      if (agent !== "claude" && agent !== "codex") usage("Choose scarlint hook claude or scarlint hook codex.");
+      if (agent !== "claude" && agent !== "codex" && agent !== "gemini") usage("Choose scarlint hook claude or scarlint hook codex.");
       const repo = await root();
       process.stdin.setEncoding("utf8");
       let input = "";
@@ -221,3 +232,4 @@ try {
   }
   process.exitCode = error instanceof ScarlintError ? error.exitCode : 1;
 }
+

@@ -1,3 +1,4 @@
+﻿import { decisions, loadPending, normalize, pendingIds, sentenceKey } from "./queue.js";
 import { independentCheck, checkFitClaim } from "./verify.js";
 import { readFile, readdir, lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -111,7 +112,7 @@ export async function readInstructions(root: string, cwd: string, paths: string[
 }
 
 const log = (line: string) => console.log(sanitizeTerminal(redact(line).text.replace(/[\r\n\u2028\u2029]+/g, " ")));
-type ImportOptions = Omit<LearnOptions, "source" | "description" | "log"> & { cwd: string; paths: string[]; yes: boolean; verbose?: boolean };
+type ImportOptions = Omit<LearnOptions, "source" | "description" | "log"> & { cwd: string; paths: string[]; yes: boolean; verbose?: boolean; again?: boolean };
 
 async function checkIndependent(accepted: AcceptedCandidate, snippets: Promise<ReturnType<typeof parseIndependent>>): Promise<string[]> {
   try {
@@ -182,7 +183,7 @@ async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promis
   return { kind: "accepted", accepted: result.accepted };
 }
 
-async function planImport(opts: ImportOptions, agent: Agent, files: InstructionFile[]) {
+async function planImport(opts: ImportOptions, agent: Agent, files: InstructionFile[], handled: Map<string, string>) {
 
   const installed = (await listRules(opts.root)).map(({ id, message, language }) => ({
     id, message: redact(message).text, languages: [language],
@@ -208,7 +209,12 @@ async function planImport(opts: ImportOptions, agent: Agent, files: InstructionF
       if (attempt) throw new ScarlintError("Invalid triage JSON after two attempts.", undefined, 5);
     }
   }
-  const { items, dropped } = plan!;
+  const { dropped } = plan!;
+  const items = plan!.items.filter(item => {
+    const status = handled.get(sentenceKey({ ...item, sentence: item.quote }));
+    if (status) { log(location(item) + " [" + status + "]"); console.log(quoteReviewText(item.quote)); }
+    return !status;
+  });
   const covered = new Set(installed.map(({ id }) => id));
   const planned = new Set<string>();
   const todo = items.filter((item) => {
@@ -281,6 +287,7 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
         const before = created;
         const code = await review(opts.root, value.accepted, {
           yes: opts.yes,
+          origin: { file: item.file, line: item.line, sentence: item.quote, heading: item.heading ?? "", context: item.context, description: item.description ?? value.accepted.message },
           instruction: item.quote + "\nContext:\n" + item.context,
           allowExisting: true,
           importing: true,
@@ -311,8 +318,28 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
 
 export async function importRules(opts: ImportOptions, deps?: { agent?: Agent }): Promise<number> {
   const files = await readInstructions(opts.root, opts.cwd, opts.paths);
+  const handled = new Map<string, string>();
+  if (!opts.again) {
+    for (const entry of await decisions(opts.root)) handled.set(sentenceKey(entry), "discarded earlier");
+    for (const id of await pendingIds(opts.root)) {
+      const entry = await loadPending(opts.root, id).catch(() => undefined);
+      if (entry?.instruction) handled.set(sentenceKey(entry.instruction), "waiting for review");
+    }
+    for (const file of files) {
+      file.lines = file.lines.map((line, index) => {
+        const sentence = normalize(line.replace(/^\s*[-*+]\s+/, ""));
+        const heading = file.lines.slice(0, index).reverse().find(text => /^\s*#{1,6}\s+/.test(text));
+        const status = handled.get(sentenceKey({ file: file.file, heading: heading ?? "", sentence }));
+        if (!status) return line;
+        log(`${file.file}:${index + 1} [${status}]`);
+        console.log(quoteReviewText(line));
+        return "";
+      });
+    }
+    if (files.every(file => file.lines.every(line => !line.trim()))) return 0;
+  }
   const agent = deps?.agent ?? await resolveAgent(opts.agent, opts.timeoutMs);
-  const plan = await planImport(opts, agent, files);
+  const plan = await planImport(opts, agent, files, handled);
   printPlan(plan, opts.verbose ?? false);
   if (!plan.todo.length) return 0;
   if (!opts.yes) {
@@ -324,3 +351,4 @@ export async function importRules(opts: ImportOptions, deps?: { agent?: Agent })
   }
   return createRules(plan, opts, agent);
 }
+

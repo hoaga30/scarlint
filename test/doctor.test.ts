@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -106,4 +106,18 @@ test("doctor refuses symlinked agent settings", async t => {
   const result = await diagnose(t, root);
   assert.equal(result.code, 1);
   assert.match(result.output, /Refusing to follow a symlink/);
+});
+
+test("doctor checks Gemini configuration and reports waiting candidates", async t => {
+  const root = await project(t);
+  await init(root, { agents: ["gemini"], preCommit: false, githubAction: false });
+  await writeFile(join(root, ".scarlint/pending/example.json"), "{}");
+  const healthy = await diagnose(t, root);
+  assert.equal(healthy.code, 0);
+  assert.match(healthy.output, /ok +Gemini CLI/);
+  assert.match(healthy.output, /Waiting candidates: 1/);
+  await writeFile(join(root, ".gemini/settings.json"), "{}");
+  const broken = await diagnose(t, root);
+  assert.equal(broken.code, 1);
+  assert.match(broken.output, /problem +Gemini CLI:.*missing scarlint hook/);
 });

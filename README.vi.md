@@ -37,6 +37,10 @@ Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI ch
 
 5. Lưu `package.json`, tệp khóa phiên bản, `sgconfig.yml`, `.scarlint/` và các cài đặt trợ lý AI hoặc workflow đã tạo vào Git.
 
+Với Gemini CLI, chạy `npx scarlint init --agent gemini` để cài hook trong `.gemini/settings.json`. Hook này làm theo tài liệu của Gemini CLI và chưa được thử với Gemini CLI thật.
+
+scarlint lưu quy tắc trong `.scarlint/rules/`, bài kiểm tra trong `.scarlint/tests/` và quyết định loại đề xuất từ `import` trong `.scarlint/discarded.json` nếu có. Tệp `.scarlint/.gitignore` loại hàng đợi (`pending/`) và số lần phát hiện (`state.json`) trên máy này khỏi Git.
+
 Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người chạy `npx scarlint init` một lần sau khi tải dự án về. Lệnh này dùng gói đã cài, vì vậy cần chạy `npm ci` trước. npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy; scarlint vẫn hoạt động bình thường.
 
 Để thử phiên bản chưa phát hành, trong bản sao mã nguồn scarlint hãy chạy `npm ci`, `npm run build` và `npm pack`. Trong dự án của bạn, cài gói vừa tạo bằng `npm install -D "/đường/dẫn/đến/scarlint-<version>.tgz"` rồi làm tiếp từ bước 2.
@@ -63,17 +67,20 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 
 | Lệnh | Công dụng |
 | --- | --- |
-| `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn Claude Code, Codex hoặc cả hai để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
-| `import [file...]` | Phân loại tệp hướng dẫn và tạo quy tắc đã kiểm chứng. Hỗ trợ `--agent`, `--timeout` và `--yes`. |
+| `init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn trợ lý để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
+| `import [file...]` | Phân loại tệp hướng dẫn và tạo quy tắc đã kiểm chứng. Hỗ trợ `--agent`, `--timeout`, `--yes`, `--verbose` và `--again`. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
 | `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi và các tệp chưa được theo dõi mà Git không bỏ qua. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
 | `check [paths...] [--json]` hoặc `check --staged [--json]` hoặc `check --since <rev> [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit hoặc trong HEAD từ commit chung với phiên bản đã chỉ định. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
 | `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
 | `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần quy tắc được kích hoạt qua kiểm tra staged hoặc hook trên máy này (mỗi kết quả tính một lần, không phải số chỗ khớp trong mã). |
-| `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ, quét dự án hiện tại rồi lưu một đề xuất. Khi chấp nhận quy tắc, bạn cũng chấp nhận các chỗ khớp đã có; chúng không chặn commit cho đến khi có người sửa những dòng đó. |
+| `pending` | Liệt kê đề xuất đang chờ duyệt, sắp xếp theo mã. |
+| `review [id...]` | Duyệt cả hàng đợi hoặc các đề xuất được chọn trong phiên dòng lệnh tương tác. |
+| `accept <id...>` | Kiểm chứng lại rồi lưu một hoặc nhiều đề xuất. Các chỗ đã khớp vẫn có thể giữ nguyên mà không chặn commit cho đến khi có người sửa những dòng đó. |
+| `discard <id...>` | Loại một hoặc nhiều đề xuất khỏi hàng đợi và lưu quyết định đối với các câu hướng dẫn đã nhập. |
 | `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
-| `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
-| `doctor` | Kiểm tra Git, ast-grep, quy tắc, bài kiểm tra, hook và một ví dụ vi phạm. |
+| `hook claude`, `hook codex` hoặc `hook gemini` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
+| `doctor` | Kiểm tra Git, ast-grep, quy tắc, bài kiểm tra, hook và một ví dụ vi phạm. Hiện số đề xuất đang chờ duyệt. |
 | `--help`, `<command> --help`, `--version` | Xem cách dùng, trợ giúp cho từng lệnh hoặc phiên bản. `-h` cũng mở trợ giúp. |
 
 Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổi mọi lỗi thành `1`.
@@ -85,7 +92,7 @@ Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổ
 | `2` | Dùng sai lệnh hoặc lệnh kiểm tra của trợ lý tìm thấy chỗ khớp. |
 | `3` | Đã lưu đề xuất để xem lại sau. |
 | `4` | Không thể diễn đạt lỗi bằng quy tắc. |
-| `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, `accept` không kiểm chứng lại được đề xuất, hoặc `add` không kiểm chứng được quy tắc có sẵn. |
+| `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, `accept` không kiểm chứng lại được một đề xuất, hoặc `add` không kiểm chứng được quy tắc có sẵn. |
 
 ## Bỏ qua một quy tắc
 
@@ -103,7 +110,9 @@ Các công cụ AI được hỗ trợ sẵn chạy trong thư mục tạm, vớ
 
 ## Giữ quy tắc khi bỏ scarlint
 
-Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là các tệp theo định dạng ast-grep. Chạy `ast-grep scan` và `ast-grep test --skip-snapshot-tests` từ thư mục gốc của dự án. Để gỡ scarlint, hãy bỏ gói khỏi dự án, xóa các mục gọi scarlint trong phần kiểm tra của Git và trợ lý AI, rồi xóa quy trình GitHub Actions do scarlint tạo nếu bạn đã bật.
+Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là các tệp theo định dạng ast-grep. Chạy `ast-grep scan` và `ast-grep test --skip-snapshot-tests` từ thư mục gốc của dự án.
+
+Để gỡ scarlint, hãy bỏ gói khỏi dự án và xóa các mục gọi scarlint trong hook trước commit của Git và trong cài đặt trợ lý đã bật (`.claude/settings.json`, `.codex/hooks.json` hoặc `.gemini/settings.json`). Xóa `.github/workflows/scarlint.yml` nếu scarlint đã tạo tệp đó. Bạn cũng có thể xóa `.scarlint/discarded.json`, `.scarlint/pending/`, `.scarlint/state.json` và các mục dành cho hàng đợi và số lần phát hiện trong `.scarlint/.gitignore`.
 
 ## Lựa chọn khác
 
@@ -111,9 +120,9 @@ Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là
 - Semgrep quét mã bằng định dạng quy tắc và bộ quy tắc có sẵn của riêng mình.
 - Viết quy tắc ast-grep bằng tay nếu bạn muốn tự đặt mẫu và ví dụ.
 
-## Giấy phép và tình trạng
+## Giấy phép
 
-[MIT](LICENSE). Phiên bản đầu v0.1.
+[MIT](LICENSE).
 
 ## Nhập quy ước hiện có
 
@@ -123,7 +132,24 @@ Chạy `npx scarlint import` để tìm tệp hướng dẫn trong kho mã ngu�
 npx scarlint import AGENTS.md --yes
 ```
 
-Với `--yes`, import tự động lưu quy tắc đã kiểm chứng có tối đa 10 chỗ khớp hiện có khi đánh giá thành công. Với quy tắc tạo mới đã vượt qua kiểm tra độc lập, phản đối `misses_violation` còn lại ở lượt thử cuối được hiển thị dưới dạng ghi chú `May miss:` và vẫn cho phép lưu. Phản đối ở các lượt trước được gửi lại để thử tiếp. Cảnh báo sai (`flags_allowed`), tên không được nêu, thông báo mâu thuẫn, kiểm tra độc lập thất bại và phản hồi đánh giá độ phù hợp thất bại hoặc không hợp lệ khiến quy tắc đã kiểm chứng chờ `scarlint accept`. Quy tắc có sẵn cũng chờ duyệt nếu phản đối về độ phù hợp vẫn còn hiệu lực. Liên kết tượng trưng mặc định bị hỏng hoặc có vòng lặp được bỏ qua kèm thông báo. Liên kết tượng trưng được chỉ định trực tiếp, `sgconfig.yml` và các tệp trong `.scarlint/` bị từ chối làm tệp hướng dẫn.
+Với `--yes`, import tự động lưu quy tắc đã kiểm chứng có tối đa 10 chỗ khớp hiện có khi đánh giá thành công. Với quy tắc tạo mới đã vượt qua kiểm tra độc lập, phản đối `misses_violation` còn lại ở lượt thử cuối được hiển thị dưới dạng ghi chú `May miss:` và vẫn cho phép lưu. Phản đối ở các lượt trước được gửi lại để thử tiếp. Cảnh báo sai (`flags_allowed`), tên không được nêu, thông báo mâu thuẫn, kiểm tra độc lập thất bại và phản hồi đánh giá độ phù hợp thất bại hoặc không hợp lệ đưa quy tắc đã kiểm chứng vào hàng đợi duyệt. Quy tắc có sẵn cũng chờ duyệt nếu phản đối về độ phù hợp vẫn còn hiệu lực. Liên kết tượng trưng mặc định bị hỏng hoặc có vòng lặp được bỏ qua kèm thông báo. Liên kết tượng trưng được chỉ định trực tiếp, `sgconfig.yml` và các tệp trong `.scarlint/` bị từ chối làm tệp hướng dẫn.
 
 Lệnh liệt kê quy ước có thể kiểm tra bằng cú pháp, quy ước đã có quy tắc và quy ước không thể kiểm tra. Khi chạy không tương tác và thiếu `--yes`, lệnh chỉ in kế hoạch. Tệp hướng dẫn không bị sửa đổi.
 Import: quy tắc tạo mới cần tối đa 7 lần gọi AI trong 3 lượt thử, gồm kiểm tra độc lập bằng 3 đoạn mã vi phạm và 3 đoạn mã tuân thủ, rồi đánh giá độ phù hợp của YAML và tối đa 5 kết quả khớp hiện có. Các bước tạo và đánh giá quy tắc nhận tiêu đề gần nhất cùng tối đa 3 dòng trước và sau câu hướng dẫn. Các đoạn mã độc lập được dùng lại qua các lượt thử. Lỗi đánh giá được gửi lại cho AI để sửa quy tắc. Phản đối về mã được kiểm tra bằng cách quét đoạn mã. Quy tắc có sẵn được đánh giá độ phù hợp một lần. Khi duyệt tương tác, câu và ngữ cảnh được hiển thị trước quy tắc. Khi không có diff hay glob đường dẫn, kiểm chứng quét trực tiếp các tệp đã kiểm tra với cấu hình riêng. Mã thoát là 5 nếu kiểm chứng thất bại, 3 nếu còn quy tắc chờ duyệt, và 0 trong các trường hợp còn lại. Đọc quy tắc trước khi xóa câu hướng dẫn.
+
+## Duyệt hàng đợi
+
+- `npx scarlint pending` liệt kê đề xuất theo mã, kèm câu hướng dẫn gốc nếu có, thông báo của quy tắc, lý do chờ duyệt và số chỗ đã khớp.
+- `npx scarlint review [id...]` duyệt cả hàng đợi hoặc các đề xuất được chọn trong phiên dòng lệnh tương tác. Bạn có thể chấp nhận, loại, bỏ qua hoặc thoát. Nếu kiểm chứng lại thất bại, đề xuất vẫn nằm trong hàng đợi và lệnh tiếp tục duyệt.
+- `npx scarlint accept <id...>` kiểm chứng lại rồi lưu đề xuất. `npx scarlint discard <id...>` loại đề xuất và lưu quyết định đối với các câu hướng dẫn đã nhập. Cả hai lệnh đều kiểm tra tất cả mã trước khi thay đổi.
+
+Ví dụ dùng các mã từ `pending`:
+
+```sh
+npx scarlint pending
+npx scarlint review no-console-log
+npx scarlint accept no-eval no-debugger
+npx scarlint discard no-alert
+```
+
+Commit `.scarlint/discarded.json` để chia sẻ quyết định loại đề xuất với nhóm. Trong lần nhập sau, một đề xuất còn chờ duyệt hoặc đã bị loại khiến cả câu hướng dẫn tương ứng được xem là đã xử lý. Lệnh so khớp tệp nguồn, tiêu đề gần nhất và câu đã chuẩn hóa. Nếu một trong ba phần này thay đổi, lệnh xem đó là câu hướng dẫn mới. Dùng `npx scarlint import --again` để bỏ qua hàng đợi và các quyết định loại đề xuất trong lần chạy đó.

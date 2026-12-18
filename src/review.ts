@@ -1,3 +1,4 @@
+﻿import { discard, loadPending, pendingIds, type Instruction } from "./queue.js";
 import { redact } from "./redact.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseDocument } from "yaml";
-import { atomicWrite, ensureLayout, object, readOptional, requireId, safePath, saveRule } from "./store.js";
+import { atomicWrite, ensureLayout, requireId, safePath, saveRule } from "./store.js";
 import { ScarlintError, type AcceptedCandidate, type ChangeSet } from "./types.js";
 import { DEFAULT_MAX_EXISTING, verify } from "./verify.js";
 
@@ -72,7 +73,9 @@ export function ask(question: string): Promise<string> {
 
 export const quoteReviewText = (text: string) => sanitizeTerminal(redact(text).text.replace(/\r\n?/g, "\n")).split(/[\n\u2028\u2029]/).map(line => "  | " + line).join("\n");
 
-function show(accepted: AcceptedCandidate): void {
+function showInstruction(text: string): void { console.log(quoteReviewText(text)); }
+
+export function show(accepted: AcceptedCandidate): void {
   const lines = [
     ...accepted.notes.map(quoteReviewText),
     quoteReviewText(accepted.message),
@@ -110,13 +113,13 @@ function keepVerified(accepted: AcceptedCandidate, original: string): AcceptedCa
   };
 }
 
-async function pending(root: string, accepted: AcceptedCandidate, exactId = false): Promise<number> {
+async function pending(root: string, accepted: AcceptedCandidate, exactId = false, instruction?: Instruction): Promise<number> {
   requireId(accepted.id);
   await ensureLayout(root);
   for (let index = 1; ; index++) {
     const id = index === 1 ? accepted.id : `${accepted.id}-${index}`;
     try {
-      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify({ ...accepted, exactId }, (_, value) => typeof value === "string" ? redact(value).text : value, 2) + "\n", true);
+      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify({ ...accepted, exactId, instruction }, (_, value) => typeof value === "string" ? redact(value).text : value, 2) + "\n", true);
       console.log(`Not installed yet. Review the rule above, then run: npx scarlint accept ${id}`);
       return 3;
     } catch (error) {
@@ -126,20 +129,20 @@ async function pending(root: string, accepted: AcceptedCandidate, exactId = fals
 }
 
 export async function review(
-  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet; importing?: boolean; instruction?: string; exactId?: boolean; onSave?: (id: string) => void },
+  root: string, initial: AcceptedCandidate, options: { yes: boolean; allowExisting: boolean; change?: ChangeSet; importing?: boolean; instruction?: string; origin?: Instruction; exactId?: boolean; onSave?: (id: string) => void },
 ): Promise<number> {
   let accepted = initial;
   for (;;) {
-    if (options.instruction) console.log(quoteReviewText(options.instruction));
+    if (options.instruction) showInstruction(options.instruction);
     show(accepted);
     if (options.yes) {
-      if (options.importing && (accepted.independentFailed || accepted.fitFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId);
+      if (options.importing && (accepted.independentFailed || accepted.fitFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId, options.origin);
       if (accepted.existing.length && !options.allowExisting) {
         throw new ScarlintError("Existing matches require --allow-existing with --yes.");
       }
       break;
     }
-    if (!process.stdin.isTTY || !process.stdout.isTTY) return pending(root, accepted, options.exactId);
+    if (!process.stdin.isTTY || !process.stdout.isTTY) return pending(root, accepted, options.exactId, options.origin);
     const answer = (await ask("Save, discard, or edit? [y/n/e] ")).trim().toLowerCase();
     if (answer === "n" || !answer) return 0;
     if (answer === "y") break;
@@ -168,7 +171,7 @@ export async function review(
   return 0;
 }
 
-export async function accept(root: string, id?: string): Promise<number> {
+export async function accept(root: string, id?: string, expected?: string): Promise<number> {
   const dir = await safePath(root, ".scarlint/pending");
   if (id === undefined) {
     try {
@@ -183,22 +186,9 @@ export async function accept(root: string, id?: string): Promise<number> {
   }
   requireId(id);
   const file = await safePath(root, `.scarlint/pending/${id}.json`);
-  const source = await readOptional(file);
-  if (source === undefined) throw new ScarlintError(`No pending candidate named ${id}.`);
-  let value: Record<string, unknown> | undefined;
-  try {
-    value = object(JSON.parse(source));
-  } catch {
-    throw new ScarlintError("Invalid pending candidate JSON.");
-  }
-  const yaml = Array.isArray(value?.documents) ? object(value.documents[0])?.yaml : undefined;
-  const primary = Array.isArray(value?.documents) ? object(value.documents[0]) : undefined;
-  const examples = object(primary?.examples ?? value?.examples);
-  const strings = (input: unknown): input is string[] =>
-    Array.isArray(input) && input.every((entry) => typeof entry === "string");
-  if (typeof yaml !== "string" || !strings(examples?.valid) || !strings(examples?.invalid)) {
-    throw new ScarlintError("Invalid pending candidate.");
-  }
+  const value = await loadPending(root, id, expected);
+  const yaml = value.documents[0]!.yaml;
+  const examples = value.documents[0]!.examples ?? value.examples;
   const result = await verify({
     root, ...provenance(yaml), allLanguageVariants: value?.exactId === true, ...(provenance(yaml).source === "import" ? { maxExisting: Infinity } : {}),
     candidate: { ruleYaml: yaml, examples: { valid: examples.valid, invalid: examples.invalid } },
@@ -208,14 +198,74 @@ export async function accept(root: string, id?: string): Promise<number> {
     return 5;
   }
   if (value?.exactId === true && Array.isArray(value.documents)) {
-    const expected = value.documents.map((entry) => object(entry)?.id);
+    const expected = value.documents.map((entry) => entry.id);
     if (expected.some((id) => !result.accepted.documents.some((doc) => doc.id === id))) {
       console.error("A queued starter variant no longer verifies.");
       return 5;
     }
     result.accepted.documents = result.accepted.documents.filter((doc) => expected.includes(doc.id));
   }
+  await loadPending(root, id, value.source);
   await review(root, keepVerified(result.accepted, yaml), { yes: true, allowExisting: true, exactId: value?.exactId === true });
   await rm(file);
   return 0;
+}
+
+export async function listPending(root: string): Promise<number> {
+  let code = 0;
+  for (const id of await pendingIds(root)) {
+    try {
+      const candidate = await loadPending(root, id);
+      console.log(id);
+      if (candidate.instruction) console.log(quoteReviewText(`${candidate.instruction.file}:${candidate.instruction.line} ${candidate.instruction.sentence}`));
+      console.log(quoteReviewText(candidate.message));
+      console.log(`Waiting: ${candidate.independentFailed ? "independent check failed; " : ""}${candidate.fitFailed ? "fit check failed; " : ""}review required. Existing matches: ${candidate.existing.length}`);
+    } catch {
+      console.log(quoteReviewText(id));
+      console.log("  cannot be read");
+      code = 1;
+    }
+  }
+  console.log("Run scarlint review, accept <id>, or discard <id>.");
+  return code;
+}
+
+export async function acceptMany(root: string, ids: string[]): Promise<number> {
+  if (!ids.length) return accept(root);
+  await Promise.all(ids.map(id => loadPending(root, id)));
+  let code = 0;
+  for (const id of new Set(ids)) code = (await accept(root, id)) || code;
+  return code;
+}
+
+export async function reviewQueue(root: string, ids: string[]): Promise<number> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ScarlintError("Review requires a terminal. Use pending, accept or discard.", undefined, 2);
+  const queue = ids.length ? [...new Set(ids)] : await pendingIds(root);
+  if (ids.length) await Promise.all(queue.map(id => loadPending(root, id)));
+  let accepted = 0, discarded = 0, skipped = 0, failed = 0;
+  for (const id of queue) {
+    try {
+      const candidate = await loadPending(root, id);
+      console.log(id);
+      if (candidate.instruction) console.log(quoteReviewText(`${candidate.instruction.file}:${candidate.instruction.line} ${candidate.instruction.sentence}`));
+      if (candidate.instruction?.context) showInstruction(candidate.instruction.sentence + "\nContext:\n" + candidate.instruction.context);
+      show(candidate);
+      let answer: string;
+      do { answer = (await ask("Accept, discard, skip, quit? [a/d/s/q] ")).trim().toLowerCase(); }
+      while (!["a", "d", "s", "q", ""].includes(answer));
+      if (answer === "q" || !answer) break;
+      if (answer === "a") {
+        if (await accept(root, id, candidate.source)) failed++;
+        else accepted++;
+      } else if (answer === "d") {
+        await discard(root, [id], candidate.source);
+        discarded++;
+      } else skipped++;
+    } catch (error) {
+      console.error(quoteReviewText(String(error)));
+      failed++;
+    }
+  }
+  console.log(`Accepted: ${accepted}, discarded: ${discarded}, skipped: ${skipped}, failed: ${failed}, remaining: ${(await pendingIds(root)).length}.`);
+  return failed ? 1 : 0;
 }

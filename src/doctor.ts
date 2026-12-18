@@ -1,3 +1,4 @@
+import { pendingIds } from "./queue.js";
 import { constants } from "node:fs";
 import { access, cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -71,12 +72,12 @@ async function checkPreCommit(root: string): Promise<Result> {
   return { status: "ok", detail: source === `#!/bin/sh\n${command}\n` ? file : `${file} (custom hook, not run by doctor)` };
 }
 
-async function checkAgent(root: string, agent: "claude" | "codex"): Promise<Result> {
-  const path = agent === "claude" ? ".claude/settings.json" : ".codex/hooks.json";
+async function checkAgent(root: string, agent: "claude" | "codex" | "gemini"): Promise<Result> {
+  const path = agent === "claude" ? ".claude/settings.json" : agent === "gemini" ? ".gemini/settings.json" : ".codex/hooks.json";
   const source = await readOptional(await safePath(root, path));
   if (source === undefined) return { status: "skipped", detail: "not configured" };
-  const entries = object(object(JSON.parse(source))?.hooks)?.PostToolUse;
-  const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : "apply_patch";
+  const entries = object(object(JSON.parse(source))?.hooks)?.[agent === "gemini" ? "AfterTool" : "PostToolUse"];
+  const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : agent === "gemini" ? "write_file|replace" : "apply_patch";
   const configured = Array.isArray(entries) && entries.some(entry => entry?.matcher === matcher &&
     Array.isArray(entry.hooks) && entry.hooks.some((h: unknown) => object(h)?.type === "command" &&
       object(h)?.command === `npx --no-install scarlint hook ${agent}`));
@@ -156,6 +157,8 @@ export async function doctor(cwd: string): Promise<number> {
   const preCommit = await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
   await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
   await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
+  await item("Gemini CLI", "npx scarlint init --agent gemini", () => checkAgent(root, "gemini"), gitResult);
+  console.log(`Waiting candidates: ${await pendingIds(root).then(ids => ids.length).catch(() => "unavailable")}`);
   await item("Canary", "npx scarlint test", () => checkCanary(root), tests);
   console.log(sanitizeTerminal(problems ? `${problems} problem${problems === 1 ? "" : "s"}` : preCommit.detail?.includes("custom hook, not run by doctor") ? "checks passed" : "protected"));
   return problems ? 1 : 0;

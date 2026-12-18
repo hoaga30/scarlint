@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.4.0 (unreleased)
 
 - Import automatically saves verified rules with at most 10 existing matches after successful assessment. A final confirmed missing-violation objection becomes a `May miss:` note for generated rules that pass the independent check. False positives, unstated names, contradictory messages and failed assessments queue verified candidates.
 - Retain confirmed false-positive objections across import retries and queue unevaluable fit objections. Use native fit paths, distinguish import I/O failures from refused inputs, and redact match fragments using their source lines.
