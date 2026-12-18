@@ -30,7 +30,7 @@ Use the project logger.
 
 Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI chạy được trên dòng lệnh để dùng `learn`. scarlint học quy tắc kiểm tra từng tệp TypeScript (gồm TSX), JavaScript (gồm JSX) và Python.
 
-1. Khi scarlint được phát hành lên npm, cài bằng `npm install -D scarlint`.
+1. Cài scarlint bằng `npm install -D scarlint`.
 2. Chạy `npx scarlint init --agent claude,codex` trong dự án. Trong Codex, dùng `/hooks` để xác nhận tin cậy lệnh kiểm tra.
 3. Sửa một lỗi do trợ lý AI gây ra. Để phần sửa trong thư mục làm việc hoặc lưu vào commit mới nhất.
 4. Chạy `npx scarlint learn`. Xem quy tắc và các chỗ đã khớp trong dự án. Nhấn `y` để lưu, `n` để bỏ qua, hoặc `e` để sửa quy tắc rồi kiểm tra lại.
@@ -39,7 +39,7 @@ Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI ch
 
 Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người chạy `npx scarlint init` một lần sau khi tải dự án về. Lệnh này dùng gói đã cài, vì vậy cần chạy `npm ci` trước. npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy; scarlint vẫn hoạt động bình thường.
 
-Gói này chưa có trên npm. Trong bản sao mã nguồn scarlint, chạy `npm ci`, `npm run build` và `npm pack`. Trong dự án của bạn, cài gói vừa tạo bằng `npm install -D "/đường/dẫn/đến/scarlint-0.1.0.tgz"` rồi làm tiếp từ bước 2.
+Để thử phiên bản chưa phát hành, trong bản sao mã nguồn scarlint hãy chạy `npm ci`, `npm run build` và `npm pack`. Trong dự án của bạn, cài gói vừa tạo bằng `npm install -D "/đường/dẫn/đến/scarlint-<version>.tgz"` rồi làm tiếp từ bước 2.
 
 Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việc so với `HEAD` nếu có thay đổi. Nếu thư mục làm việc sạch, lệnh dùng commit `HEAD`. Lệnh in ra nguồn đã chọn và bỏ qua tệp mới chưa có phiên bản trước đó. Dùng `--no-diff` kèm mô tả nếu muốn kiểm chứng quy tắc chỉ bằng ví dụ.
 

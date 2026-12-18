@@ -32,7 +32,7 @@ Use the project logger.
 
 Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. scarlint learns single-file rules for TypeScript (including TSX), JavaScript (including JSX), and Python.
 
-1. Install scarlint with `npm install -D scarlint` once it is published.
+1. Install scarlint with `npm install -D scarlint`.
 2. Run `npx scarlint init --agent claude,codex` in your project. In Codex, use `/hooks` to trust the hook.
 3. Fix a mistake the agent made. Leave the fix in your working tree or make it the latest commit.
 4. Run `npx scarlint learn`. Review the rule and existing matches. Press `y` to save, `n` to discard, or `e` to edit and recheck the rule.
@@ -41,7 +41,7 @@ Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. sca
 
 The pre-commit hook lives in `.git/hooks`, so each person runs `npx scarlint init` once after cloning. It uses the installed package and needs `npm ci` first. npm may warn that the install script of `@ast-grep/cli` did not run; scarlint works without it.
 
-The package is not on npm yet. In a clone of scarlint, run `npm ci`, `npm run build`, and `npm pack`. In your project, install the resulting tarball with `npm install -D "/path/to/scarlint-0.1.0.tgz"`, then start at step 2.
+To try an unreleased version, in a clone of scarlint run `npm ci`, `npm run build`, and `npm pack`. In your project, install the resulting tarball with `npm install -D "/path/to/scarlint-<version>.tgz"`, then start at step 2.
 
 By default, `learn` uses the working tree diff against `HEAD` if the working tree is dirty, or the `HEAD` commit otherwise. It prints the source it chose. It skips new files with no earlier version. Use `--no-diff` with a description to learn from examples alone.
 

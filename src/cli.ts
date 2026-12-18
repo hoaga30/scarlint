@@ -143,7 +143,13 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       return errors ? 1 : 0;
     }
     case "test": {
-      const result = await runRuleTests(await scanConfig(await root()));
+      const repo = await root();
+      const result = await runRuleTests(await scanConfig(repo));
+      // ast-grep fails when there is nothing to run, which would break CI right after init.
+      if (!result.ok && result.output.includes("No test cases were run") && !(await listRules(repo)).length) {
+        console.log("No rules to test yet.");
+        return 0;
+      }
       if (result.output) console.log(sanitizeTerminal(result.output.trimEnd()));
       return result.ok ? 0 : 1;
     }

@@ -85,3 +85,23 @@ test("check JSON escapes C1 controls without changing decoded text", async (t) =
   assert.match(result.stdout, /\\u007f\\u0085\\u009b\\u009f/);
   assert.equal(JSON.parse(result.stdout)[0].text, text);
 });
+
+test("test passes right after init, but not when rules have no tests", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "scarlint empty "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  execFileSync("git", ["init"], { cwd: root, stdio: "pipe" });
+  const run = (...args: string[]) => spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+  ], { cwd: root, encoding: "utf8" });
+  assert.equal(run("init", "--no-pre-commit").status, 0);
+  const empty = run("test");
+  assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+  assert.match(empty.stdout, /No rules to test yet/);
+  await writeFile(join(root, ".scarlint/rules/no-bad.yml"),
+    "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n");
+  assert.equal(run("test").status, 1);
+});

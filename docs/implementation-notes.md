@@ -3,7 +3,7 @@
 Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. It is not on npm. The design is in `design.md`.
 
 ## Verified
-- 62 automated tests pass on Windows with Node 26. The first CI run passed on Linux and Windows with Node 24. Its Node 20 jobs failed on the test command, now replaced by `scripts/run-tests.mjs`.
+- 63 automated tests pass on Windows with Node 26. The first CI run passed on Linux and Windows with Node 24. Its Node 20 jobs failed on the test command, now replaced by `scripts/run-tests.mjs`.
 - Security review in three parts by two different AIs. The confirmed gaps are fixed with tests: `files` globs were ignored by `check --staged`, `-diff` attributes, renames and unreadable files passed silently, rule folders could point outside the repo, and an agent could be picked up from the project's `node_modules/.bin`.
 - Trial by an AI that only had the README. It hit the `files` glob bug on its own. Replaying that scenario on the fixed build blocks the commit.
 - The edit hook works in a live Claude Code session. The Codex hook has automated tests only.
