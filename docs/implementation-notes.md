@@ -1,34 +1,27 @@
 # Implementation notes
 
-Paused on 2026-12-18. The design is in `design.md`; this file records where the work stands.
+Status on 2026-12-18: v0.1 is complete locally. Nothing is published. The design is in `design.md`.
 
-## Done
-- All commands in the design: learn, init, check, test, list, accept, prune, hook.
-- README in English and Vietnamese.
-- Trial on a small sample shop (TypeScript + Python) with four real fix commits:
+## Verified
+- 62 automated tests pass on Windows with Node 26. CI for Linux, macOS, Windows and Node 20/24 is written but has never run.
+- Security review in three parts by two different AIs. The confirmed gaps are fixed with tests: `files` globs were ignored by `check --staged`, `-diff` attributes, renames and unreadable files passed silently, rule folders could point outside the repo, and an agent could be picked up from the project's `node_modules/.bin`.
+- Trial by an AI that only had the README. It hit the `files` glob bug on its own. Replaying that scenario on the fixed build blocks the commit.
+- The edit hook works in a live Claude Code session. The Codex hook has automated tests only.
+- Final build, real agents, four fixes in a sample repo: three rules (Codex 25 s, Grok 92 s and 104 s, all on the first attempt) and one correct refusal (12 s). Two of the rules each found one more real occurrence.
 
-| Fix | Agent | Result |
-| --- | --- | --- |
-| Request without a timeout | Codex | Rule accepted on attempt 1, 24 s. It also found a second, real missing timeout elsewhere in the repo. |
-| `sort` mutating a prop | Grok | Broad rule accepted on attempt 1, 84 s, one existing match. |
-| `sort` mutating a prop | Codex | Narrow rule accepted on attempt 1, 72 s, only for .tsx. |
-| Mutable default argument | Codex | Rule accepted on attempt 2, 40 s. |
-| Discount threshold (`>` vs `>=`) | Codex, Grok | Correctly refused, unit test suggested. |
+## Known limits, not fixed
+- An uncommitted edit to `sgconfig.yml` or a rule file changes what the pre-commit check enforces.
+- Removing comment markers around old code can expose a violation on a line that did not change; the staged check misses it.
+- A crash in the middle of `accept` can leave a duplicate rule or a stray test file.
+- `init` does not protect against someone editing the same settings file at that very moment, and reformats JSON settings.
+- There is no command to discard a pending candidate, and `prune` judges each language variant separately.
 
-- First improvement round: rules default to `error` (warnings do not block a commit), sibling APIs are covered together, Grok runs with low effort (the default took over 3 minutes), progress lines while waiting.
-
-## Not done
-1. Security review. A read-only Grok review ran into its 10-minute limit without findings. Split it per module, and give it more time or lower effort.
-2. Trial by an AI acting as a new user, from the README only. The installed hooks, `accept` and the pre-commit block have automated tests for check and hook, but have not been tried inside a live Claude Code or Codex session.
-3. Second improvement round from that trial, then a final review.
-4. macOS and Linux are untested.
-
-## Known rough edges
-- Notes about dropped dialect variants print raw ast-grep errors, including a temp path. Shorten to one line.
-- Learning the same fix twice leaves two pending candidates. There is no command to discard one.
-- `prune` evaluates each dialect variant separately, so a variant with no hits can be listed while its siblings are used.
-- `fix` rewrites are left out of v0.1 on purpose.
+## Next
+1. Publish to GitHub (needs the owner's approval), let CI run, fix Linux and macOS.
+2. Try the Codex hook in a live session.
+3. Publish to npm (needs the owner's approval).
+4. `fix` rewrites and a small library of ready-made rules.
 
 ## Working with other AI CLIs
-- Codex's Windows sandbox blocks child processes started from Node (`spawn EPERM`), so its test runs fail there. Run the suite outside the sandbox.
-- Headless Grok cannot ask for permission: any tool without an allow rule ends the run. `acceptEdits` did not cover file edits in our runs. Give explicit allow rules limited to the project (not tried yet).
+- Codex's Windows sandbox blocks child processes started from Node (`spawn EPERM`). Run the suite outside the sandbox.
+- Headless Grok ends at the first action without an allow rule. `--allow "Edit(<project>/**)"` and `--allow "Write(<project>/**)"` with absolute paths work.
