@@ -1,4 +1,4 @@
-﻿import { redact } from "./redact.js";
+import { redact } from "./redact.js";
 import { randomUUID } from "node:crypto";
 import { extract } from "./prompt.js";
 import { object } from "./store.js";
@@ -19,6 +19,7 @@ export interface Item {
   file: string;
   line: number;
   quote: string;
+  sentence?: string;
   context: string;
   heading?: string;
   reason: string;
@@ -69,6 +70,8 @@ ${data}
 
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
 
+export const cleanSentence = (text: string) => collapse(text).replace(/^(?:[-*+] |\d+[.)] )/, "").replace(/^([*_~]+)(?![*_~])(.+?)(?<![*_~])\1$/, "$2").trim();
+
 function validate(value: unknown, files: InstructionFile[], installed: Set<string>, starters: Set<string>): Item | undefined {
   const item = object(value);
   if (!item) return;
@@ -85,7 +88,18 @@ function validate(value: unknown, files: InstructionFile[], installed: Set<strin
   const heading = lines.slice(0, index).reverse().find((text) => /^\s*#{1,6}\s+/.test(text));
   const nearby = lines.slice(Math.max(0, index - 3), index + 4);
   const context = [...(heading && !nearby.includes(heading) ? [heading] : []), ...nearby].join("\n");
-  const base = { file, line: corrected, quote, reason, context, heading: heading ?? "" };
+  const source = cleanSentence(lines[index]!);
+  const evidence = cleanSentence(quote);
+  const start = source.indexOf(evidence);
+  const end = start + evidence.length;
+  const last = source.lastIndexOf(evidence);
+  const segments = [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(source)];
+  const touched = (from: number, to: number) => segments.filter(segment => segment.index < to && segment.index + segment.segment.length > from);
+  const first = touched(start, end);
+  const final = touched(last, last + evidence.length);
+  const sentence = start < 0 || !evidence || first[0] !== final[0] || first.at(-1) !== final.at(-1)
+    ? source : cleanSentence(first.map(segment => segment.segment).join(""));
+  const base = { file, line: corrected, quote, sentence, reason, context, heading: heading ?? "" };
   if (verdict === "rule" && typeof description === "string"
       && description.trim().length >= 10 && description.length <= 500) {
     return { ...base, verdict, description };

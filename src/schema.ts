@@ -5,6 +5,12 @@ import type { Language } from "./types.js";
 const allowed = new Set(["id", "language", "severity", "message", "note", "rule", "constraints", "utils", "files", "ignores", "metadata"]);
 const languages = new Set<unknown>(["TypeScript", "Tsx", "JavaScript", "Python"]);
 
+export const dialects = [
+  { language: "TypeScript", suffix: "ts" },
+  { language: "Tsx", suffix: "tsx" },
+  { language: "JavaScript", suffix: "js" },
+] as const;
+
 interface Rule {
   id: string;
   language: Language;
@@ -13,7 +19,7 @@ interface Rule {
   [key: string]: unknown;
 }
 
-export function checkRule(yaml: string): { rule?: Rule; failures: string[] } {
+export function checkRule(yaml: string, base?: Rule): { rule?: Rule; failures: string[] } {
   const failures: string[] = [];
   const documents = parseAllDocuments(yaml);
   if (documents.length !== 1) failures.push("Rule YAML must contain exactly one document.");
@@ -42,13 +48,15 @@ export function checkRule(yaml: string): { rule?: Rule; failures: string[] } {
   const language = doc.get("language");
   const severity = doc.get("severity");
   const message = doc.get("message");
-  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{2,59}$/.test(id)) {
-    failures.push("Rule id must start with a lowercase letter and contain 3–60 lowercase letters, digits or hyphens.");
+  const suffix = dialects.find(dialect => dialect.language === language)?.suffix;
+  const generated = base && base.language !== "Python" && base.language !== language && suffix && id === `${base.id}-${suffix}`;
+  if (typeof id !== "string" || (!/^[a-z][a-z0-9-]{2,59}$/.test(id) && !generated)) {
+    failures.push("Rule id must start with a lowercase letter and contain 3-60 lowercase letters, digits or hyphens.");
   }
   if (!languages.has(language)) failures.push("Rule language must be TypeScript, Tsx, JavaScript or Python.");
   if (severity !== "error" && severity !== "warning") failures.push("Rule severity must be error or warning.");
   if (typeof message !== "string" || message.length < 10 || message.length > 300) {
-    failures.push("Rule message must contain 10–300 characters.");
+    failures.push("Rule message must contain 10-300 characters.");
   }
   if (!isMap(doc.get("rule", true))) failures.push("The rule field must be a mapping.");
   if (failures.length) return { failures };

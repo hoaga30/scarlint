@@ -98,3 +98,28 @@ test("scan config rejects real paths outside the repo and requires its installed
   await writeFile(config, "ruleDirs: ['./.scarlint/rules/']\n");
   assert.equal(await scanConfig(root), config);
 });
+
+test("atomicWrite writes privately then applies the destination mode", async t => {
+  if (process.platform === "win32") { t.skip("POSIX permissions"); return; }
+  const { atomicWrite } = await import("../src/store.js");
+  const { stat, open, chmod } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "scarlint mode "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "data");
+  const handle = await open(join(root, "probe"), "wx", 0o600);
+  const prototype = Object.getPrototypeOf(handle);
+  await handle.close();
+  const original = prototype.writeFile;
+  let observed = false;
+  t.mock.method(prototype, "writeFile", async function (this: typeof handle, ...args: Parameters<typeof handle.writeFile>) {
+    assert.equal((await this.stat()).mode & 0o777, 0o600 & ~process.umask());
+    observed = true;
+    return original.apply(this, args);
+  });
+  await atomicWrite(file, "new");
+  assert.equal((await stat(file)).mode & 0o777, 0o666 & ~process.umask());
+  await chmod(file, 0o640);
+  await atomicWrite(file, "replacement");
+  assert.equal((await stat(file)).mode & 0o777, 0o640);
+  assert.ok(observed);
+});

@@ -1,5 +1,6 @@
-﻿import { lstat, readdir, rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { atomicWrite, missing, object, readOptional, requireId, safePath } from "./store.js";
+import { checkRule } from "./schema.js";
 import { parseDocument } from "yaml";
 import { redact } from "./redact.js";
 import { ScarlintError, type AcceptedCandidate } from "./types.js";
@@ -14,7 +15,7 @@ export interface Instruction {
 }
 export type Queued = AcceptedCandidate & { exactId?: boolean; instruction?: Instruction };
 type Decision = Omit<Instruction, "line" | "context"> & { date: string };
-export const normalize = (text: string) => redact(text).text.trim().replace(/\s+/g, " ");
+export const normalize = (text: string) => redact(text.trim().replace(/\s+/g, " ")).text;
 
 export async function pendingIds(root: string): Promise<string[]> {
   try {
@@ -61,11 +62,15 @@ export async function loadPending(root: string, id: string, expected?: string): 
   try {
     const v = object(JSON.parse(source));
     if (!v || !Array.isArray(v.documents) || !v.documents.length) throw new Error();
+    let base: NonNullable<ReturnType<typeof checkRule>["rule"]> | undefined;
     const documents = v.documents.map(raw => {
       const doc = object(raw);
       if (!doc || typeof doc.yaml !== "string" || !examples(doc.examples ?? v.examples)) throw new Error();
-      const yaml = parseDocument(doc.yaml);
-      return { ...doc, id: doc.id ?? yaml.get("id"), language: doc.language ?? yaml.get("language"), yaml: doc.yaml };
+      const { rule } = checkRule(doc.yaml, base);
+      if (!rule || (doc.id !== undefined && doc.id !== rule.id) ||
+          (doc.language !== undefined && doc.language !== rule.language)) throw new Error();
+      base ??= rule;
+      return { ...doc, id: rule.id, language: rule.language, yaml: doc.yaml };
     });
     if (!documents.every(doc => fields(doc, ["id", "language", "yaml"]))) throw new Error();
     const primary = parseDocument(documents[0]!.yaml);
@@ -117,14 +122,16 @@ export async function discard(root: string, ids: string[], expected?: string): P
   }
   for (const { instruction } of entries) {
     if (!instruction) continue;
-    const entry = { sentence: normalize(instruction.sentence), file: redact(instruction.file).text,
-      heading: normalize(instruction.heading ?? ""), description: redact(instruction.description).text,
+    const entry = { file: redact(instruction.file).text,
+      heading: normalize(instruction.heading ?? ""), sentence: normalize(instruction.sentence), description: redact(instruction.description).text,
       date: new Date().toISOString().slice(0, 10) };
     if (!next.has(sentenceKey(entry))) next.set(sentenceKey(entry), entry);
   }
   const sorted = [...next.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, entry]) => entry);
-  if (JSON.stringify(sorted) !== JSON.stringify(previous)) {
-    await atomicWrite(file, JSON.stringify(sorted, null, 2) + "\n");
+  const serialized = JSON.stringify(sorted, null, 2) + "\n";
+  const original = await readOptional(file);
+  if ((sorted.length || original !== undefined) && serialized !== original) {
+    await atomicWrite(file, serialized);
   }
   for (const id of new Set(ids)) await rm(await pendingFile(root, id), { force: true });
   return 0;

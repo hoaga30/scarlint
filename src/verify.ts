@@ -6,7 +6,7 @@ import { stringify } from "yaml";
 import { languageOf, readScanFile, runRuleTests, scan, scanPrepared } from "./astgrep.js";
 import { projectFiles } from "./git.js";
 import { hasSecret, redact } from "./redact.js";
-import { checkRule } from "./schema.js";
+import { checkRule, dialects } from "./schema.js";
 import { ScarlintError, type ChangedFile, type Examples, type Finding, type Hunk, type Language, type RuleDocument, type Touches, type Verify } from "./types.js";
 
 export const touches: Touches = (finding, hunks, side) => hunks.some((hunk) => {
@@ -87,12 +87,6 @@ function checkExamples(examples: Examples, diff: string | undefined, failures: s
   }
   return runnable;
 }
-
-const dialects = [
-  { language: "TypeScript", suffix: "ts" },
-  { language: "Tsx", suffix: "tsx" },
-  { language: "JavaScript", suffix: "js" },
-] as const;
 
 function testFailure(error: unknown): string {
   if (error instanceof ScarlintError && error.hint) {
@@ -311,7 +305,7 @@ function rulePatterns(value: unknown): string[] {
 }
 
 function dialectRuleError(message: string): boolean {
-  return /^\s*╰▻\s*Rule contains invalid (?:kind|pattern) matcher\./m.test(message);
+  return /^\s*\u2570\u25BB\s*Rule contains invalid (?:kind|pattern) matcher\./m.test(message);
 }
 
 async function requiresTypeScript(work: string, doc: RuleDocument, rule: Rule): Promise<boolean> {

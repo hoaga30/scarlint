@@ -80,7 +80,8 @@ async function checkAgent(root: string, agent: "claude" | "codex" | "gemini"): P
   const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : agent === "gemini" ? "write_file|replace" : "apply_patch";
   const configured = Array.isArray(entries) && entries.some(entry => entry?.matcher === matcher &&
     Array.isArray(entry.hooks) && entry.hooks.some((h: unknown) => object(h)?.type === "command" &&
-      object(h)?.command === `npx --no-install scarlint hook ${agent}`));
+      object(h)?.command === `npx --no-install scarlint hook ${agent}` &&
+      (agent !== "gemini" || (object(h)?.name === "scarlint" && object(h)?.timeout === 30000))));
   if (!configured) return problem(`missing scarlint hook in ${path}`, `npx scarlint init --agent ${agent}`);
   return agent === "codex" ? { status: "ok", detail: "trust (/hooks) cannot be checked externally" } : { status: "ok" };
 }

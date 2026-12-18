@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMap, isSeq, parseAllDocuments, parseDocument, stringify } from "yaml";
@@ -34,11 +34,11 @@ export async function readOptional(file: string): Promise<string | undefined> {
 export async function atomicWrite(file: string, content: string, exclusive = false, mode?: number): Promise<void> {
   const previousMode = exclusive ? undefined : await lstat(file).then(stat => stat.mode & 0o7777).catch(error => { if (!missing(error)) throw error; });
   const temporary = `${file}.${randomUUID()}.tmp`;
-  const handle = await open(temporary, "wx", mode);
+  const handle = await open(temporary, "wx", 0o600);
   try {
     try {
       await handle.writeFile(content);
-      if (previousMode !== undefined) await handle.chmod(previousMode);
+      await handle.chmod(previousMode ?? ((mode ?? 0o666) & ~process.umask()));
     } finally {
       await handle.close();
     }

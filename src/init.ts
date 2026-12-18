@@ -85,8 +85,11 @@ export async function init(root: string, options: InitOptions): Promise<string[]
       const matching = entries.map(object).find((entry) => entry?.matcher === matcher);
       if (matching && !Array.isArray(matching.hooks)) throw new Error();
       const commands: unknown[] = matching ? matching.hooks as unknown[] : [];
-      if (!commands.some((item) => object(item)?.type === "command" && object(item)?.command === command)) {
-        commands.push({ type: "command", command, ...(agent === "gemini" ? { name: "scarlint", timeout: 30000 } : {}) });
+      const entry = { type: "command", command, ...(agent === "gemini" ? { name: "scarlint", timeout: 30000 } : {}) };
+      const own = commands.findIndex(item => object(item)?.command === command && (agent === "gemini" || object(item)?.type === "command"));
+      if (own < 0 || Object.entries(entry).some(([key, value]) => object(commands[own])?.[key] !== value)) {
+        if (own < 0) commands.push(entry);
+        else commands[own] = { ...object(commands[own]), ...entry };
         if (!matching) entries.push({ matcher, hooks: commands });
         hooks[agent === "gemini" ? "AfterTool" : "PostToolUse"] = entries;
         data.hooks = hooks;

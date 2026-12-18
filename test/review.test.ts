@@ -53,6 +53,8 @@ test("declining to edit again after failed verification returns 5", async (t) =>
       else Reflect.deleteProperty(stream, "isTTY");
     });
   }
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
   const questions: string[] = [];
   t.mock.method(Interface.prototype, "question", async (question: string) => {
     questions.push(question);
@@ -65,6 +67,8 @@ test("declining to edit again after failed verification returns 5", async (t) =>
     existing: [], filesScanned: 0, scanMs: 0, notes: [],
   }, { yes: false, allowExisting: false }), 5);
   assert.match(questions[1] ?? "", /Edit again/);
+  assert.ok(errors.length > 0);
+  assert.ok(errors.every(message => message.split("\n").every(line => line.startsWith("  | "))));
 });
 
 test("accept re-verifies pending examples and installs the rule only after they pass", async (t) => {

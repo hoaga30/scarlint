@@ -1,7 +1,7 @@
-﻿import { decisions, loadPending, normalize, pendingIds, sentenceKey } from "./queue.js";
+import { decisions, loadPending, normalize, pendingIds, sentenceKey } from "./queue.js";
 import { independentCheck, checkFitClaim } from "./verify.js";
 import { readFile, readdir, lstat, realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fields, verifyStarter } from "./add.js";
 import { resolveAgent } from "./agents.js";
 import { languageOf } from "./astgrep.js";
@@ -12,7 +12,7 @@ import { redact } from "./redact.js";
 import { ask, quoteReviewText, review, sanitizeTerminal } from "./review.js";
 import { starterRules } from "./starter.js";
 import { listRules, missing, safePath } from "./store.js";
-import { fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
+import { cleanSentence, fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
 import { ScarlintError, type AcceptedCandidate, type Agent, type LearnOptions, type LearnResult } from "./types.js";
 
 async function unresolvedLink(root: string, file: string): Promise<boolean> {
@@ -101,8 +101,9 @@ export async function readInstructions(root: string, cwd: string, paths: string[
       throw new ScarlintError(redact(String(error)).text, undefined, error instanceof ScarlintError ? error.exitCode : 1);
     }
     const content = bytes.toString("utf8");
-    if (seen.has(content)) continue;
-    seen.add(content);
+    const key = JSON.stringify([dirname(file), content]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     size += bytes.length;
     if (size > 200 * 1024) throw new ScarlintError(`Instruction files exceed 200 KB: ${[...files.map((entry) => entry.file), display].join(", ")}`, undefined, 2);
     files.push({ file: display, lines: redact(content).text.split(/\r\n|\n|\r/) });
@@ -211,7 +212,7 @@ async function planImport(opts: ImportOptions, agent: Agent, files: InstructionF
   }
   const { dropped } = plan!;
   const items = plan!.items.filter(item => {
-    const status = handled.get(sentenceKey({ ...item, sentence: item.quote }));
+    const status = handled.get(sentenceKey({ ...item, sentence: item.sentence ?? item.quote }));
     if (status) { log(location(item) + " [" + status + "]"); console.log(quoteReviewText(item.quote)); }
     return !status;
   });
@@ -287,7 +288,7 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
         const before = created;
         const code = await review(opts.root, value.accepted, {
           yes: opts.yes,
-          origin: { file: item.file, line: item.line, sentence: item.quote, heading: item.heading ?? "", context: item.context, description: item.description ?? value.accepted.message },
+          origin: { file: item.file, line: item.line, sentence: item.sentence ?? item.quote, heading: item.heading ?? "", context: item.context, description: item.description ?? value.accepted.message },
           instruction: item.quote + "\nContext:\n" + item.context,
           allowExisting: true,
           importing: true,
@@ -327,7 +328,7 @@ export async function importRules(opts: ImportOptions, deps?: { agent?: Agent })
     }
     for (const file of files) {
       file.lines = file.lines.map((line, index) => {
-        const sentence = normalize(line.replace(/^\s*[-*+]\s+/, ""));
+        const sentence = normalize(cleanSentence(line));
         const heading = file.lines.slice(0, index).reverse().find(text => /^\s*#{1,6}\s+/.test(text));
         const status = handled.get(sentenceKey({ file: file.file, heading: heading ?? "", sentence }));
         if (!status) return line;

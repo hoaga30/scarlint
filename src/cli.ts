@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 import { discard } from "./queue.js";
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";

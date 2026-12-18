@@ -45,22 +45,22 @@ test("verify rejects memorized examples even when the rule passes them", async (
 });
 
 test("verify reports too-broad rules and keeps up to ten samples", async (t) => {
-  const opts = await repository(t, { "cafÃ© code.ts": "legacy(1);\n".repeat(11) });
+  const opts = await repository(t, { "caf\u00E9 code.ts": "legacy(1);\n".repeat(11) });
   const result = await verify(opts);
   assert.equal(result.ok, false);
   if (!result.ok) {
     assert.match(result.failures.join("\n"), /11 existing/);
-    assert.equal(result.failures.join("\n").match(/cafÃ© code\.ts:\d+/g)?.length, 10);
+    assert.equal(result.failures.join("\n").match(/caf\u00E9 code\.ts:\d+/g)?.length, 10);
   }
 });
 
 test("verify accepts pure insertions only if the old finding vanishes", async (t) => {
-  const opts = await repository(t, { "- cafÃ©.ts": "legacy(1);\r\n" });
+  const opts = await repository(t, { "- caf\u00E9.ts": "legacy(1);\r\n" });
   const ruleYaml = candidate.ruleYaml.replace(
     "pattern: legacy($ARG)", "pattern: legacy($ARG)\n  not:\n    inside:\n      kind: if_statement\n      stopBy: end",
   );
   const guarded = { ...candidate, ruleYaml, examples: { ...candidate.examples, valid: ["if (ok) {\nlegacy(1);\n}", "modern(2);"] } };
-  await writeFile(join(opts.root, "- cafÃ©.ts"), "if (ok) {\r\nlegacy(1);\r\n}\r\n");
+  await writeFile(join(opts.root, "- caf\u00E9.ts"), "if (ok) {\r\nlegacy(1);\r\n}\r\n");
   const change = await collectChange(opts.root, { kind: "worktree" });
   assert.ok(change.files[0]?.hunks.every((hunk) => hunk.old.count === 0));
   assert.equal((await verify({ ...opts, candidate: guarded, change })).ok, true);

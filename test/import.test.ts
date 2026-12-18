@@ -201,7 +201,7 @@ test("reserved files are refused and unresolved default links are skipped", asyn
 test("triage retains distinct rules sharing one quote", () => {
   const second = { ...rule, description: "Ban interfaces in every file" };
   const result = parseTriage(reply([rule, second, rule]), files, [], []);
-  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second].map(item => ({ ...item, file: "AGENTS.md", heading: "" })));
+  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second].map(item => ({ ...item, file: "AGENTS.md", heading: "", sentence: item.quote })));
   assert.equal(result.dropped, 1);
 });
 
@@ -457,6 +457,14 @@ test("handled import sentences cost no calls, but new scope, file, edit and --ag
   assert.equal(calls, 0);
   assert.match(output.join("\n"), /waiting for review/);
   assert.equal(await readFile(pending, "utf8"), original);
+  const invalid = JSON.parse(original);
+  invalid.documents[0].language = "Python";
+  await writeFile(pending, JSON.stringify(invalid));
+  calls = 0;
+  assert.equal(await run({ yes: false }), 0);
+  assert.ok(calls > 0);
+  await writeFile(pending, original);
+  calls = 0;
   await discard(root, ["no-bad"]);
   assert.equal(await run(), 0);
   assert.equal(calls, 0);
@@ -472,10 +480,10 @@ test("handled import sentences cost no calls, but new scope, file, edit and --ag
   await writeFile(join(root, "OTHER.md"), quote);
   assert.equal(await run({ paths: ["OTHER.md"] }), 3);
   await discard(root, ["no-bad"]);
-  quote = "Avoid bad calls everywhere";
-  await writeFile(join(root, "AGENTS.md"), quote);
+  quote = "Avoid bad calls";
+  await writeFile(join(root, "AGENTS.md"), quote + " everywhere.");
   assert.equal(await run(), 3);
-  assert.equal(JSON.parse(await readFile(pending, "utf8")).instruction.sentence, quote);
+  assert.equal(JSON.parse(await readFile(pending, "utf8")).instruction.sentence, quote + " everywhere.");
 });
 
 test("discarded first sentence does not prevent another sentence selecting the same starter", async t => {
@@ -486,13 +494,60 @@ test("discarded first sentence does not prevent another sentence selecting the s
   await writeFile(join(root, "source.ts"), "eval('x');\n".repeat(11));
   const opts = { root, cwd: root, paths: [], yes: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
   const first = { ...entry(2, "starter", { id: "no-eval" }), line: 1 };
-  const second = { ...first, line: 2, quote: "Avoid eval everywhere" };
-  await writeFile(join(root, "AGENTS.md"), first.quote!);
+  const second = { ...first, line: 1, quote: "Avoid eval everywhere" };
+  await writeFile(join(root, "AGENTS.md"), first.quote + ".");
   const agent = fake(prompt => prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : reply([first]));
   assert.equal(await importRules(opts, { agent }), 3);
   await discard(root, ["no-eval"]);
-  await writeFile(join(root, "AGENTS.md"), first.quote + "\n" + second.quote);
+  await writeFile(join(root, "AGENTS.md"), first.quote + ". " + second.quote + ".");
   assert.equal(await importRules(opts, { agent: fake(prompt => prompt.includes("_BEGIN_FIT>>>") ? '{"fits":true}' : reply([first, second])) }), 3);
   const queued = JSON.parse(await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8"));
-  assert.equal(queued.instruction.sentence, second.quote);
+  assert.equal(queued.instruction.sentence, second.quote + ".");
+});
+
+test("identical instructions are deduplicated only within a folder", async t => {
+  const { mkdir } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "scarlint scopes "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const folder of ["client", "server"]) {
+    await mkdir(join(root, folder));
+    await writeFile(join(root, folder, "AGENTS.md"), "Never eval");
+    await writeFile(join(root, folder, "CLAUDE.md"), "Never eval");
+  }
+  const paths = ["client/AGENTS.md", "client/CLAUDE.md", "server/AGENTS.md"];
+  assert.deepEqual((await readInstructions(root, root, paths)).map(f => f.file),
+    ["client/AGENTS.md", "server/AGENTS.md"]);
+});
+
+test("triage keys cover complete sentences touched by quotes", () => {
+  for (const [line, quote, expected] of [
+    ["**Never call eval in production.**", "Never call eval", "Never call eval in production."],
+    ["1. Never call eval in production.", "Never call eval", "Never call eval in production."],
+    ["Never call eval. Use safe APIs.", "Use safe APIs", "Use safe APIs."],
+    ["Avoid unsafe APIs, e.g. eval in production.", "eval", "Avoid unsafe APIs, e.g. eval in production."],
+    ["Never call eval. Use safe APIs.", "eval. Use", "Never call eval. Use safe APIs."],
+  ] as const) {
+    const result = parseTriage(reply([{ ...rule, quote }]), [{ file: "AGENTS.md", lines: [line] }], [], []);
+    assert.equal(result.items[0]?.sentence, expected);
+  }
+});
+
+test("triage uses the whole line for quotes repeated across sentences", () => {
+  for (const [line, expected] of [
+    ["Avoid eval in tests. Avoid eval in production.", "Avoid eval in tests. Avoid eval in production."],
+    ["Avoid eval and eval aliases. Use safe APIs.", "Avoid eval and eval aliases."],
+  ]) {
+    const result = parseTriage(reply([{ ...rule, quote: "eval" }]), [{ file: "AGENTS.md", lines: [line!] }], [], []);
+    assert.equal(result.items[0]?.sentence, expected);
+  }
+});
+
+test("sentence cleaning preserves unmatched emphasis markers", async () => {
+  const { cleanSentence } = await import("../src/triage.js");
+  for (const sentence of ["_legacy must be removed.", "*legacy must be removed.", "legacy must be removed.~", "__legacy must be removed._"]) {
+    assert.equal(cleanSentence(sentence), sentence);
+  }
+  for (const marker of ["_", "**", "~~"]) {
+    assert.equal(cleanSentence(marker + "legacy must be removed." + marker), "legacy must be removed.");
+  }
 });

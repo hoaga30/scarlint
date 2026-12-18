@@ -23,7 +23,10 @@ function hookPaths(agent: "claude" | "codex" | "gemini", input: string): string[
       .map((match) => match[1] ?? "");
   }
 
-  if (agent === "gemini" && !["write_file", "replace"].includes(String(payload.tool_name))) return [];
+  if (agent === "gemini") {
+    if (typeof payload.tool_name !== "string") throw new ScarlintError("Missing hook tool_name.");
+    if (!["write_file", "replace"].includes(payload.tool_name)) return [];
+  }
   if (typeof tool?.file_path !== "string" || !tool.file_path) throw new ScarlintError("Invalid hook file_path.");
   return [tool.file_path];
 }

@@ -1,10 +1,11 @@
-﻿import { discard, loadPending, pendingIds, type Instruction } from "./queue.js";
+import { discard, loadPending, pendingIds, type Instruction } from "./queue.js";
 import { redact } from "./redact.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { isDeepStrictEqual } from "node:util";
 import { parseDocument } from "yaml";
 import { atomicWrite, ensureLayout, requireId, safePath, saveRule } from "./store.js";
 import { ScarlintError, type AcceptedCandidate, type ChangeSet } from "./types.js";
@@ -160,7 +161,7 @@ export async function review(
         accepted = result.accepted;
         break;
       }
-      console.error(sanitizeTerminal(result.failures.join("\n")));
+      console.error(quoteReviewText(result.failures.join("\n")));
       const retry = (await ask("Edit again? [y/N] ")).trim().toLowerCase();
       if (retry !== "y") return 5;
     }
@@ -194,7 +195,7 @@ export async function accept(root: string, id?: string, expected?: string): Prom
     candidate: { ruleYaml: yaml, examples: { valid: examples.valid, invalid: examples.invalid } },
   });
   if (!result.ok) {
-    console.error(sanitizeTerminal(result.failures.join("\n")));
+    console.error(quoteReviewText(result.failures.join("\n")));
     return 5;
   }
   if (value?.exactId === true && Array.isArray(value.documents)) {
@@ -205,8 +206,16 @@ export async function accept(root: string, id?: string, expected?: string): Prom
     }
     result.accepted.documents = result.accepted.documents.filter((doc) => expected.includes(doc.id));
   }
+  const accepted = keepVerified(result.accepted, yaml);
+  const documents = (entries: AcceptedCandidate["documents"]) => entries.map(doc => parseDocument(doc.yaml).toJS());
+  if (expected !== undefined && !isDeepStrictEqual(documents(value.documents), documents(accepted.documents))) {
+    show(accepted);
+    if ((await ask("Rule documents changed. Accept this version? [y/N] ")).trim().toLowerCase() !== "y") return 3;
+  }
   await loadPending(root, id, value.source);
-  await review(root, keepVerified(result.accepted, yaml), { yes: true, allowExisting: true, exactId: value?.exactId === true });
+  show(accepted);
+  const files = await saveRule(root, accepted, { exactId: value.exactId === true });
+  for (const file of files.slice(1)) console.log(file.split("/").pop()!.replace(/-test\.yml$/, ""));
   await rm(file);
   return 0;
 }
@@ -255,7 +264,9 @@ export async function reviewQueue(root: string, ids: string[]): Promise<number> 
       while (!["a", "d", "s", "q", ""].includes(answer));
       if (answer === "q" || !answer) break;
       if (answer === "a") {
-        if (await accept(root, id, candidate.source)) failed++;
+        const code = await accept(root, id, candidate.source);
+        if (code === 3) skipped++;
+        else if (code) failed++;
         else accepted++;
       } else if (answer === "d") {
         await discard(root, [id], candidate.source);

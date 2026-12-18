@@ -78,7 +78,7 @@ The AI can revise a failed candidate using the check failures, up to three total
 | `list` | Show rule ID, language, severity, creation date, source, and how many times each rule triggered during staged checks or hooks on this machine (one count per finding, not the number of matches in the code). |
 | `pending` | List candidates waiting for review, sorted by ID. |
 | `review [id...]` | Review the queue or selected candidates in a terminal. |
-| `accept <id...>` | Recheck and save one or more candidates. Existing matches can stay without blocking commits until someone changes those lines. |
+| `accept [id...]` | Recheck and save one or more candidates, or list IDs when given none. Existing matches can stay without blocking commits until someone changes those lines. |
 | `discard <id...>` | Remove one or more candidates from the queue and record decisions for imported instructions. |
 | `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
 | `hook claude`, `hook codex`, or `hook gemini` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
@@ -95,6 +95,14 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `3` | Candidate saved for later review. |
 | `4` | The mistake cannot be expressed as a rule. |
 | `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify a candidate, or `add` could not verify a starter rule. |
+
+| Command | Exit codes |
+| --- | --- |
+| `pending` | `0` if listing succeeds, even for an empty queue. `1` if a candidate cannot be read. |
+| `review` | `0` if no review failed, including skips and quitting. `1` if a candidate cannot be read or a review fails. `2` for an invalid ID or no interactive terminal. |
+| `accept` | `0` if saving or listing IDs succeeds. `1` if a candidate is missing or unreadable, or saving fails. `2` for an invalid ID. `5` if rechecking fails. |
+| `discard` | `0` if removal succeeds. `1` if a candidate is missing or unreadable, or recording or removal fails. `2` if an ID is invalid or none is given. |
+| `import` | `0` if no new candidate is queued and there are no failures, including plan-only runs. `1` for runtime errors before rule creation. `2` for invalid instruction inputs, including when no instruction files are found. `3` if any candidate is queued and there are no failures. `5` if any rule fails during creation or both triage replies are invalid. |
 
 ## Suppressing a rule
 
@@ -136,13 +144,13 @@ npx scarlint import AGENTS.md --yes
 
 With `--yes`, import automatically saves verified rules with at most 10 existing matches when assessment succeeds. For generated rules that pass the independent check, a remaining `misses_violation` objection on the final attempt is displayed as a `May miss:` note and allows saving. Earlier objections are fed back for another attempt. False positives (`flags_allowed`), unstated names, contradictory messages, failed independent checks and failed or invalid fit replies put verified candidates in the review queue. Starter rules with sustained fit objections also queue. Broken or cyclic default symlinks are skipped with a message. Explicit symlinks, `sgconfig.yml` and files under `.scarlint/` are refused as instruction files.
 
-Import lists checkable conventions, existing coverage and conventions that cannot be checked by syntax. Without `--yes`, a non-interactive run prints the plan. Default instruction file symlinks are followed within the repository and each real file is read once. Explicit paths must be regular files without symlinks. Use `--verbose` to see the triage reasons. Starter rules are offered for project language families and receive one fit review. Generated rules use up to seven AI calls across three attempts, reusing three independent violating and three obeying snippets and reviewing the fit of each verified rule YAML and up to five existing matches. Assessment failures feed the next attempt. Code objections are checked by scanning the snippet. Both checks receive the quoted sentence, nearest heading and up to three surrounding lines on either side. Rule generation also receives this context, and interactive review displays it. Verification scans validated worktree files in place using an isolated configuration when there is no diff or rule path glob. Rules with path globs and diff verification retain the snapshot. Import exits 5 for verification failures, otherwise 3 when any rule is pending, otherwise 0. The summary counts declined rules. Read the rules before removing instruction sentences. Conventions found to be unexpressible during creation are reported as not checkable. Instruction files are never edited.
+Import lists checkable conventions, existing coverage and conventions that cannot be checked by syntax. Without `--yes`, a non-interactive run prints the plan. Default instruction file symlinks are followed within the repository and each real file is read once. Explicit paths must be regular files without symlinks. Use `--verbose` to see the triage reasons. Starter rules are offered for project language families and receive one fit review. Generated rules use up to seven AI calls across three attempts, reusing three independent violating and three obeying snippets and reviewing the fit of each verified rule YAML and up to five existing matches. Assessment failures feed the next attempt. Code objections are checked by scanning the snippet. Both checks receive the quoted sentence, nearest heading and up to three surrounding lines on either side. Rule generation also receives this context, and interactive review displays it. Verification scans validated worktree files in place using an isolated configuration when there is no diff or rule path glob. Rules with path globs and diff verification retain the snapshot. The summary counts declined rules. Read the rules before removing instruction sentences. Conventions found to be unexpressible during creation are reported as not checkable. Instruction files are never edited.
 
 ## Work through the queue
 
 - `npx scarlint pending` lists candidates by ID, with the source instruction when available, the rule message, why it is waiting, and the existing match count.
-- `npx scarlint review [id...]` walks the whole queue or the selected candidates in a terminal. Choose accept, discard, skip, or quit. A failed recheck leaves the candidate in the queue and review continues.
-- `npx scarlint accept <id...>` rechecks and saves candidates. `npx scarlint discard <id...>` removes candidates and records decisions for imported instructions. Both check all IDs before making changes.
+- `npx scarlint review [id...]` walks the whole queue or the selected candidates in a terminal. It asks whether to accept, discard, skip, or quit. If you choose accept, review rechecks the candidate and asks a second question only if the rule documents change. Declining the new version or failing the recheck leaves the candidate in the queue and review continues.
+- `npx scarlint accept <id...>` rechecks and saves candidates without prompting. `npx scarlint discard <id...>` removes candidates and records decisions for imported instructions. Both check all IDs before making changes.
 
 For example, using IDs from `pending`:
 
@@ -153,4 +161,4 @@ npx scarlint accept no-eval no-debugger
 npx scarlint discard no-alert
 ```
 
-Commit `.scarlint/discarded.json` to share discard decisions with your team. On the next import, a pending or discarded candidate marks its whole instruction sentence as handled. Import matches the source file, nearest heading, and normalized sentence. A change to any of these makes the instruction new. Use `npx scarlint import --again` to ignore the queue and past discard decisions for that run.
+Commit `.scarlint/discarded.json` to share discard decisions with your team. A pending or discarded import candidate marks the complete instruction sentence containing the quote as handled. Import matches the source file, the nearest preceding Markdown heading, and the normalized sentence. Moving the sentence to another line under the same heading still counts as handled. Use `npx scarlint import --again` to ignore the queue and past discard decisions for that run.
