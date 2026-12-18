@@ -109,6 +109,8 @@ export type VerifyResult =
 export interface VerifyOptions {
   root: string;
   candidate: Candidate;
+  /** Maximum existing findings outside changed lines. Defaults to 10. */
+  maxExisting?: number;
   /** Absent when learning from a description only. */
   change?: ChangeSet;
   source: string;
@@ -188,6 +190,6 @@ export interface StoredRule {
   hits: number;
 }
 export type EnsureLayout = (root: string) => Promise<string[]>;
-export type SaveRule = (root: string, accepted: AcceptedCandidate) => Promise<string[]>;
+export type SaveRule = (root: string, accepted: AcceptedCandidate, options?: { exactId?: boolean }) => Promise<string[]>;
 export type ListRules = (root: string) => Promise<StoredRule[]>;
 export type RecordHits = (root: string, findings: Finding[]) => Promise<void>;

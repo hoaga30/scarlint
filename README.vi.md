@@ -43,6 +43,10 @@ Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người 
 
 Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việc so với `HEAD` nếu có thay đổi. Nếu thư mục làm việc sạch, lệnh dùng commit `HEAD`. Lệnh in ra nguồn đã chọn và bỏ qua tệp mới chưa có phiên bản trước đó. Dùng `--no-diff` kèm mô tả nếu muốn kiểm chứng quy tắc chỉ bằng ví dụ.
 
+## Quy tắc có sẵn
+
+scarlint có sẵn quy tắc cho TypeScript, JavaScript và Python. `npx scarlint add` in mã, nhóm và thông báo của từng quy tắc. `npx scarlint add <id>` kiểm chứng và lưu quy tắc bất kể số chỗ đã khớp. `npx scarlint add --all` chọn quy tắc theo ngôn ngữ trong các tệp Git đang theo dõi và bỏ qua quy tắc có hơn 10 chỗ đã khớp. Thông báo bỏ qua ghi lệnh để vẫn cài quy tắc đó. Lệnh này không gọi công cụ AI và bỏ qua quy tắc đã cài. Lệnh kiểm chứng song song tối đa bốn quy tắc rồi lưu theo thứ tự trong danh mục. Lệnh in một dòng cho mỗi quy tắc đã cài, kèm số chỗ đã khớp nếu lớn hơn 0, và kết thúc bằng dòng ghi thư mục `.scarlint/rules`. Kiểm tra phần chuẩn bị commit và các hook bỏ qua chỗ đã khớp trên những dòng Git đang theo dõi mà không có thay đổi. Kiểm tra toàn bộ, kể cả trong CI, có thể thất bại vì các chỗ đã khớp.
+
 ## Cách scarlint kiểm chứng quy tắc
 
 - Kiểm tra cấu trúc YAML, các trường của quy tắc và ngôn ngữ. Loại đề xuất nếu quy tắc có lệnh tự sửa mã, hoặc nếu quy tắc hay ví dụ chứa dữ liệu có dạng thông tin bí mật đã biết.
@@ -59,6 +63,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | --- | --- |
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn Claude Code, Codex hoặc cả hai để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
+| `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
 | `check [paths...] [--json]` hoặc `check --staged [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
 | `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
 | `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần phát hiện trên máy này. |
@@ -76,7 +81,7 @@ Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổ
 | `2` | Dùng sai lệnh hoặc lệnh kiểm tra của trợ lý tìm thấy chỗ khớp. |
 | `3` | Đã lưu đề xuất để xem lại sau. |
 | `4` | Không thể diễn đạt lỗi bằng quy tắc. |
-| `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, hoặc `accept` không kiểm chứng lại được đề xuất. |
+| `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, `accept` không kiểm chứng lại được đề xuất, hoặc `add` không kiểm chứng được quy tắc có sẵn. |
 
 ## Giới hạn
 

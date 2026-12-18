@@ -45,6 +45,10 @@ To try an unreleased version, in a clone of scarlint run `npm ci`, `npm run buil
 
 By default, `learn` uses the working tree diff against `HEAD` if the working tree is dirty, or the `HEAD` commit otherwise. It prints the source it chose. It skips new files with no earlier version. Use `--no-diff` with a description to learn from examples alone.
 
+## Starter rules
+
+scarlint ships starter rules for TypeScript, JavaScript, and Python. `npx scarlint add` prints each rule's ID, group, and message. `npx scarlint add <id>` verifies and saves the rule regardless of how many matches already exist. `npx scarlint add --all` selects rules for languages in tracked files and skips rules with more than 10 existing matches. The skip message gives the command to add the rule anyway. The command uses no AI CLI and skips rules already installed. It verifies up to four rules at a time, then saves them in catalog order. It prints one line per installed rule, includes the existing match count when it is positive, and ends by naming `.scarlint/rules`. Existing matches on unchanged tracked lines are ignored by staged checks and hooks. Full checks, including CI, can fail on existing matches.
+
 ## How a rule is verified
 
 - Check the YAML structure, rule fields, and language. Reject rewrites and known secret patterns in the rule or examples.
@@ -61,6 +65,7 @@ The AI can revise a failed candidate using the check failures, up to three total
 | --- | --- |
 | `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Set up ast-grep and a Git pre-commit hook. Select Claude Code, Codex, or both for checks after edits. For an existing hook or a shared hooks directory, print the line to add. Optionally create a GitHub Actions workflow that runs tests and checks. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
+| `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
 | `check [paths...] [--json]` or `check --staged [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index. Print findings, including warnings. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
 | `list` | Show rule ID, language, severity, creation date, source, and local hit count. |
@@ -78,7 +83,7 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `2` | Invalid usage, or findings from an agent hook. |
 | `3` | Candidate saved for later review. |
 | `4` | The mistake cannot be expressed as a rule. |
-| `5` | `learn` could not verify a rule after three attempts, or `accept` could not reverify the candidate. |
+| `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify the candidate, or `add` could not verify a starter rule. |
 
 ## Limits
 

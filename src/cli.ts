@@ -2,6 +2,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { addRules } from "./add.js";
 import { runRuleTests } from "./astgrep.js";
 import { check, formatFinding, inside } from "./check.js";
 import { repoRoot } from "./git.js";
@@ -19,6 +20,11 @@ const commands = {
     syntax: 'learn [description] [--commit <rev> | --staged | --worktree | --no-diff] [--agent <name>] [--timeout <seconds>] [--yes] [--allow-existing]',
     example: 'learn "Avoid unchecked JSON input" --staged',
     options: { commit: str, staged: bool, worktree: bool, "no-diff": bool, agent: str, timeout: str, yes: bool, "allow-existing": bool },
+  },
+  add: {
+    syntax: "add [id...] [--all]",
+    example: "add no-eval",
+    options: { all: bool },
   },
   init: {
     syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init --agent claude,codex",
@@ -77,7 +83,8 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   // Windows can name one folder two ways (8.3 short names), so compare real paths only.
   const cwd = await realpath(process.cwd());
   const root = async () => realpath(await repoRoot(cwd));
-  if (command !== "check" && positionals.length > (["learn", "accept", "hook"].includes(command) ? 1 : 0)) {
+  const unlimited = command === "check" || command === "add";
+  if (!unlimited && positionals.length > (["learn", "accept", "hook"].includes(command) ? 1 : 0)) {
     usage(`Unexpected positional arguments for ${command}.`);
   }
   switch (command) {
@@ -114,6 +121,10 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       return review(repo, result.accepted, {
         yes: flag("yes"), allowExisting: flag("allow-existing"), ...(result.change ? { change: result.change } : {}),
       });
+    }
+    case "add": {
+      if (flag("all") && positionals.length) usage("Do not combine rule ids with --all.");
+      return addRules(await root(), positionals, flag("all"), new Date().toISOString().slice(0, 10));
     }
     case "init": {
       const agents = gets("agent")?.split(",").map((name) => {

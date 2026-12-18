@@ -27,6 +27,7 @@ function safePath(path: string): boolean {
 
 const collapse = (text: string) => text.trim().replace(/\s+/g, " ");
 const exampleKinds = ["valid", "invalid"] as const;
+export const DEFAULT_MAX_EXISTING = 10;
 
 function hasDecodedSecret(value: unknown): boolean {
   if (typeof value === "string") return hasSecret(value);
@@ -225,7 +226,7 @@ async function liveFiles(root: string, paths: string[], dest: string, notes: str
   return files;
 }
 
-export const verify: Verify = async ({ root, candidate, change, source, created }) => {
+export const verify: Verify = async ({ root, candidate, change, source, created, maxExisting = DEFAULT_MAX_EXISTING }) => {
   const { rule, failures } = checkRule(candidate.ruleYaml);
   const secretRule = hasSecret(candidate.ruleYaml) || hasDecodedSecret(rule);
   if (secretRule) failures.push("Rule YAML contains a likely secret; replace it with a placeholder.");
@@ -301,9 +302,9 @@ export const verify: Verify = async ({ root, candidate, change, source, created 
       existing = (await scanPrepared(snapshot, { config: await isolatedConfig(snapshot, rules) }, paths)).filter((finding) =>
         !touches(finding, hunks.get(finding.file) ?? [], "new"),
       ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
-      if (existing.length > 10) {
+      if (existing.length > maxExisting) {
         const samples = existing.slice(0, 10).map((finding) => `${finding.file}:${finding.line}:${finding.column}`);
-        failures.push(`Rule is too broad: ${existing.length} existing findings outside changed lines; expected at most 10. Samples: ${samples.join(", ")}.`);
+        failures.push(`Rule is too broad: ${existing.length} existing findings outside changed lines; expected at most ${maxExisting}. Samples: ${samples.join(", ")}.`);
       }
     } catch (error) {
       failures.push(`Could not scan the worktree: ${testFailure(error)}`);

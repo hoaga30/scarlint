@@ -157,11 +157,12 @@ export async function loadDocuments(root: string, file: string) {
   return parseAllDocuments(await readFile(await safePath(root, file), "utf8"));
 }
 
-export const saveRule: SaveRule = async (root, accepted) => {
+export const saveRule: SaveRule = async (root, accepted, { exactId = false } = {}) => {
   requireId(accepted.id);
   await ensureLayout(root);
   const used = new Set((await listRules(root)).map(({ id }) => id));
   for (let suffix = 1; ; suffix++) {
+    if (exactId && suffix > 1) throw new ScarlintError(`A rule or test file conflicts with ${accepted.id}.`);
     const id = suffix === 1 ? accepted.id : `${accepted.id.slice(0, 59 - String(suffix).length)}-${suffix}`;
     const documents = accepted.documents.map((entry) => {
       requireId(entry.id);
