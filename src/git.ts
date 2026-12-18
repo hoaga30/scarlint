@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
-import { lstat, mkdir, readFile } from "node:fs/promises";
-import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { devNull } from "node:os";
+import { delimiter, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
+import type { Readable } from "node:stream";
 import { languageOf } from "./astgrep.js";
 import {
   ScarlintError, type ChangedFile, type ChangedHunks, type CollectChange, type ExportIndex,
@@ -19,26 +21,38 @@ function gitBinary(root: string): string {
   throw new ScarlintError("Git could not be located on PATH.");
 }
 
-export const git: Git = (root, args, input) => new Promise((resolveGit, reject) => {
+async function runGit<T>(root: string, args: string[], input: string | undefined, read: (stdout: Readable) => Promise<T>): Promise<T> {
   const child = spawn(gitBinary(root), ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
     cwd: root, shell: false, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
   });
-  let stdout = "";
   let stderr = "";
   let inputError: Error | undefined;
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr += chunk; });
-  child.on("error", (error) => reject(new ScarlintError(`Could not run git: ${error.message}`)));
   child.stdin.on("error", (error) => { inputError = error; });
-  child.stdin.end(input);
-  child.on("close", (code) => {
-    if (code === 0 && !inputError) {
-      resolveGit(stdout);
-      return;
-    }
-    const detail = stderr.trim().split(/\r?\n/)[0] || inputError?.message || `exit ${code ?? "unknown"}`;
-    reject(new ScarlintError(`Git failed: ${detail}`));
+  const done = new Promise<void>((resolveGit, reject) => {
+    child.on("error", (error) => reject(new ScarlintError(`Could not run git: ${error.message}`)));
+    child.on("close", (code) => {
+      if (code === 0 && !inputError) {
+        resolveGit();
+        return;
+      }
+      const detail = stderr.trim().split(/\r?\n/)[0] || inputError?.message || `exit ${code ?? "unknown"}`;
+      reject(new ScarlintError(`Git failed: ${detail}`));
+    });
   });
+  child.stdin.end(input);
+  try {
+    const [output] = await Promise.all([read(child.stdout), done]);
+    return output;
+  } finally {
+    if (child.exitCode === null) child.kill();
+  }
+}
+
+export const git: Git = (root, args, input) => runGit(root, args, input, async (stdout) => {
+  let output = "";
+  for await (const chunk of stdout.setEncoding("utf8")) output += chunk;
+  return output;
 });
 
 const slash = (path: string) => path.split(sep).join("/");
@@ -64,17 +78,57 @@ async function noFilters(root: string): Promise<string[]> {
 
 export const exportIndex: ExportIndex = async (root, paths, dest) => {
   if (!paths.length) return;
-  if (paths.some((path) => !path || path.includes("\0"))) {
-    throw new ScarlintError("Index paths must be nonempty and cannot contain NUL characters.");
+  if (paths.some((path) => !path || path.includes("\0") || isAbsolute(path) ||
+      (process.platform === "win32" && (win32.parse(path).root || /[\\:]/.test(path))) ||
+      path.split("/").some((part) => !part || part === "." || part === ".."))) {
+    throw new ScarlintError("Invalid index export path.");
   }
-  const prefix = slash(resolve(dest)) + "/";
-  await mkdir(prefix, { recursive: true });
-  await git(root, [...await noFilters(root), "checkout-index", "-z", "--stdin", `--prefix=${prefix}`], paths.join("\0") + "\0");
+  const wanted = new Set(paths);
+  const entries = nulFields(await git(root, ["ls-files", "-s", "-z"])).flatMap((entry) => {
+    const tab = entry.indexOf("\t");
+    const path = entry.slice(tab + 1);
+    const match = /^100(?:644|755) ([a-f0-9]+) 0$/.exec(entry.slice(0, tab));
+    return match?.[1] && wanted.has(path) ? [{ path, oid: match[1] }] : [];
+  });
+  if (!entries.length) return;
+  await runGit(root, ["cat-file", "--batch"], entries.map(({ oid }) => oid + "\n").join(""), async (stdout) => {
+    const chunks = stdout[Symbol.asyncIterator]();
+    let chunk = Buffer.alloc(0) as Buffer<ArrayBufferLike>;
+    async function take(size: number): Promise<Buffer> {
+      const parts = [];
+      while (size > 0) {
+        if (!chunk.length) {
+          const next = await chunks.next();
+          if (next.done) throw new ScarlintError("Incomplete Git index blob.");
+          chunk = next.value;
+        }
+        const count = Math.min(size, chunk.length);
+        parts.push(chunk.subarray(0, count));
+        chunk = chunk.subarray(count);
+        size -= count;
+      }
+      return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+    }
+    for (const { path, oid } of entries) {
+      let header = "";
+      while (!header.endsWith("\n") && header.length < 128) header += (await take(1)).toString("ascii");
+      const match = /^([a-f0-9]+) blob (\d+)\n$/.exec(header);
+      const size = Number(match?.[2]);
+      if (match?.[1] !== oid || !Number.isSafeInteger(size)) {
+        throw new ScarlintError(`Could not read Git index blob for ${JSON.stringify(path)}.`);
+      }
+      const blob = await take(size);
+      if ((await take(1))[0] !== 10) throw new ScarlintError("Invalid Git index blob terminator.");
+      const file = resolve(dest, path);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, blob, { flag: "wx" });
+    }
+  });
 };
 
 const diffOptions = [
   "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
-  "--ignore-submodules=all", "--find-renames",
+  "--ignore-submodules=all", "--find-renames", "--text", "-O", process.platform === "win32" ? "NUL" : devNull,
 ];
 const patchOptions = [
   "--patch", "--unified=0", "--src-prefix=a/", "--dst-prefix=b/",
@@ -124,8 +178,15 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths }) => {
     ...await noFilters(root), "--literal-pathspecs", ...diffOptions, ...(staged ? ["--cached"] : []),
   ];
   const revisions = [await headOrEmptyTree(root)];
-  const entries = await diffPaths(root, options, revisions, paths);
+  // A pathspec containing only a rename destination hides the source from Git.
+  const entries = await diffPaths(root, options, revisions);
+  const wanted = paths && new Set(paths);
   for (const entry of entries) {
+    if (wanted && !wanted.has(entry.path)) continue;
+    if (entry.status.startsWith("R") && !languageOf(entry.oldPath) && languageOf(entry.path)) {
+      result.set(entry.path, [{ old: { start: 0, count: 0 }, new: { start: 1, count: Number.MAX_SAFE_INTEGER } }]);
+      continue;
+    }
     const patch = await filePatch(root, options, revisions, entry);
     result.set(entry.path, parseHunks(patch));
   }

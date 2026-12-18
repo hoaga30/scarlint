@@ -1,8 +1,9 @@
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, win32 } from "node:path";
 import { stringify } from "yaml";
-import { languageOf, runRuleTests, scan } from "./astgrep.js";
+import { languageOf, readScanFile, runRuleTests, scan, scanPrepared } from "./astgrep.js";
 import { git, trackedFiles } from "./git.js";
 import { hasSecret } from "./redact.js";
 import { checkRule } from "./schema.js";
@@ -122,7 +123,7 @@ async function testDocument(work: string, document: RuleDocument, examples: Exam
   for (const kind of exampleKinds) {
     const paths = examples[kind].map((_text, i) => `${kind}-${i + 1}.${suffix}`);
     await Promise.all(paths.map((path, i) => writeFile(join(root, path), examples[kind][i]!)));
-    const findings = await scan(root, { ruleFile }, paths);
+    const findings = await scan(root, { ruleFile, config }, paths);
     for (const [i, path] of paths.entries()) {
       const found = findings.find((finding) => finding.file === path);
       const label = `${kind} example ${i + 1}`;
@@ -137,13 +138,10 @@ async function testDocument(work: string, document: RuleDocument, examples: Exam
   return failures.length ? failures : [tests.output || "ast-grep reported a failing example."];
 }
 
-async function scanDocuments(root: string, docs: RuleDocument[], paths: string[], rules: string): Promise<Finding[]> {
-  const findings: Finding[] = [];
-  for (const doc of docs) {
-    const matches = await scan(root, { ruleFile: join(rules, `${doc.id}.yml`) }, paths.filter((path) => languageOf(path) === doc.language));
-    for (const match of matches) findings.push(match);
-  }
-  return findings;
+async function isolatedConfig(root: string, rules: string): Promise<string> {
+  const config = join(root, `scarlint-${randomUUID()}.yml`);
+  await writeFile(config, stringify({ ruleDirs: [rules] }), { flag: "wx" });
+  return config;
 }
 
 async function writeSide(root: string, files: ChangedFile[], side: "before" | "after"): Promise<string[]> {
@@ -159,13 +157,13 @@ async function writeSide(root: string, files: ChangedFile[], side: "before" | "a
   return paths;
 }
 
-async function checkDiff(work: string, docs: RuleDocument[], files: ChangedFile[], rules: string, failures: string[]) {
+async function checkDiff(work: string, files: ChangedFile[], rules: string, failures: string[]) {
   const beforeRoot = join(work, "before");
   const afterRoot = join(work, "after");
   const beforePaths = await writeSide(beforeRoot, files, "before");
   const afterPaths = await writeSide(afterRoot, files, "after");
-  const before = await scanDocuments(beforeRoot, docs, beforePaths, rules);
-  const after = await scanDocuments(afterRoot, docs, afterPaths, rules);
+  const before = await scan(beforeRoot, { config: await isolatedConfig(beforeRoot, rules) }, beforePaths.filter(languageOf));
+  const after = await scan(afterRoot, { config: await isolatedConfig(afterRoot, rules) }, afterPaths.filter(languageOf));
   let foundBefore = false;
   const insertionMatches: string[] = [];
   for (const file of files) {
@@ -199,19 +197,30 @@ async function checkDiff(work: string, docs: RuleDocument[], files: ChangedFile[
   }
 }
 
-async function liveFiles(root: string, paths: string[]): Promise<string[]> {
+async function liveFiles(root: string, paths: string[], dest: string, notes: string[], onRead: (path: string, bytes: Buffer) => void): Promise<string[]> {
   const canonicalRoot = await realpath(root);
   const files = [];
   for (const path of paths) {
     if (!safePath(path) || !languageOf(path)) continue;
     const target = join(root, path);
+    let bytes;
     try {
       if (!(await lstat(target)).isFile()) continue;
       const local = relative(canonicalRoot, await realpath(target));
-      if (safePath(local)) files.push(path);
+      if (!safePath(local)) continue;
+      bytes = await readScanFile(root, path);
     } catch (error) {
-      if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        notes.push(`Skipped ${JSON.stringify(path)} in the worktree scan: unable to scan file.`);
+      }
+      continue;
     }
+    if (!bytes) continue;
+    const file = join(dest, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, bytes, { flag: "wx" });
+    onRead(path, bytes);
+    files.push(path);
   }
   return files;
 }
@@ -258,19 +267,18 @@ export const verify: Verify = async ({ root, candidate, change, source, created 
         }
       }
       if (testErrors.length) {
-        const details = testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`);
         if (doc.id !== rule.id) {
-          notes.push(`Dropped ${details.join("\n")}`);
+          notes.push(`No ${doc.language} version: rule or examples failed.`);
           continue;
         }
-        failures.push(...details);
+        failures.push(...testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`));
       }
       await writeFile(join(rules, `${doc.id}.yml`), doc.yaml);
       documents.push(doc);
     }
     if (change && !unsafe.size) {
       try {
-        await checkDiff(work, documents, change.files, rules, failures);
+        await checkDiff(work, change.files, rules, failures);
       } catch (error) {
         failures.push(`Could not verify the diff: ${testFailure(error)}`);
       }
@@ -278,17 +286,19 @@ export const verify: Verify = async ({ root, candidate, change, source, created 
     try {
       const untracked = (await git(root, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").slice(0, -1);
       const scannedLanguages = new Set(documents.map(({ language }) => language));
-      const paths = (await liveFiles(root, [...new Set([...tracked, ...untracked])]))
-        .filter((path) => scannedLanguages.has(languageOf(path)!));
-      filesScanned = paths.length;
+      const snapshot = join(work, "worktree");
+      await mkdir(snapshot);
       const hunks = new Map<string, Hunk[]>();
-      const scannedPaths = new Set(paths);
-      for (const file of change?.files ?? []) {
-        if (!scannedPaths.has(file.path)) continue;
-        const live = await readFile(join(root, file.path), "utf8");
-        if (live.replace(/\r\n/g, "\n") === file.after.replace(/\r\n/g, "\n")) hunks.set(file.path, file.hunks);
-      }
-      existing = (await scanDocuments(root, documents, paths, rules)).filter((finding) =>
+      const changed = new Map(change?.files.map((file) => [file.path, file]));
+      const eligible = [...new Set([...tracked, ...untracked])].filter((path) => scannedLanguages.has(languageOf(path)!));
+      const paths = await liveFiles(root, eligible, snapshot, notes, (path, bytes) => {
+        const file = changed.get(path);
+        if (file && bytes.toString("utf8").replace(/\r\n/g, "\n") === file.after.replace(/\r\n/g, "\n")) {
+          hunks.set(path, file.hunks);
+        }
+      });
+      filesScanned = paths.length;
+      existing = (await scanPrepared(snapshot, { config: await isolatedConfig(snapshot, rules) }, paths)).filter((finding) =>
         !touches(finding, hunks.get(finding.file) ?? [], "new"),
       ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
       if (existing.length > 10) {

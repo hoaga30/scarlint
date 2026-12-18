@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { link, lstat, mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMap, isSeq, parseAllDocuments, parseDocument, stringify } from "yaml";
 import { ScarlintError, type EnsureLayout, type ListRules, type RecordHits, type SaveRule } from "./types.js";
 
@@ -64,11 +64,39 @@ function configDocument(source: string) {
 }
 
 export async function scanConfig(root: string): Promise<string> {
-  for (const dir of ["rules", "tests"]) await safePath(root, `.scarlint/${dir}`);
+  const rules = await safePath(root, ".scarlint/rules");
+  await safePath(root, ".scarlint/tests");
   const file = await safePath(root, "sgconfig.yml");
   const source = await readOptional(file);
   if (source === undefined) throw new ScarlintError("Missing sgconfig.yml.", "Run scarlint init.");
-  configDocument(source);
+  const document = configDocument(source);
+  const canonicalRoot = await realpath(root);
+  let listsScarlintRules = false;
+  for (const key of ["ruleDirs", "utilDirs"]) {
+    if (!document.has(key)) continue;
+    const sequence = document.get(key);
+    const dirs: unknown = isSeq(sequence) ? sequence.toJSON() : undefined;
+    if (!Array.isArray(dirs) || dirs.some((dir) => typeof dir !== "string" || !dir)) {
+      throw new ScarlintError(`sgconfig.yml ${key} must contain directory paths.`);
+    }
+    for (const dir of dirs) {
+      const canonical = await realpath(resolve(root, dir)).catch(() => {
+        throw new ScarlintError(`Cannot resolve sgconfig.yml ${key} path ${JSON.stringify(dir)}.`);
+      });
+      const path = relative(canonicalRoot, canonical);
+      if (isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) {
+        throw new ScarlintError(`sgconfig.yml ${key} path ${JSON.stringify(dir)} must resolve inside the repository.`);
+      }
+      if (key === "ruleDirs" && relative(join(canonicalRoot, ".scarlint/rules"), canonical) === "") {
+        listsScarlintRules = true;
+      }
+    }
+  }
+  if (!listsScarlintRules && (await lstat(rules).catch((error) => {
+    if (!missing(error)) throw error;
+  }))?.isDirectory()) {
+    throw new ScarlintError("sgconfig.yml ruleDirs must list .scarlint/rules.");
+  }
   return file;
 }
 
@@ -91,6 +119,11 @@ export const ensureLayout: EnsureLayout = async (root) => {
   }
   const directories = await Promise.all(["rules", "tests", "pending"].map((dir) => safePath(root, `.scarlint/${dir}`)));
   for (const directory of directories) await mkdir(directory, { recursive: true });
+  // Git drops empty folders, and a clone without them would fail every check.
+  for (const dir of ["rules", "tests"]) {
+    const keep = await safePath(root, `.scarlint/${dir}/.gitkeep`);
+    if (await readOptional(keep) === undefined) await atomicWrite(keep, "");
+  }
   const text = document.toString();
   if (source !== text) await atomicWrite(config, text);
   let ignored = await readOptional(ignore) ?? "";

@@ -1,11 +1,11 @@
 import { cp, lstat, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { parse, stringify } from "yaml";
 import { languageOf, scan } from "./astgrep.js";
 import { changedHunks, exportIndex } from "./git.js";
 import { sanitizeTerminal } from "./review.js";
-import { atomicWrite, missing, object, recordHits, safePath, scanConfig } from "./store.js";
+import { atomicWrite, missing, object, recordHits, scanConfig } from "./store.js";
 import { ScarlintError, type Finding } from "./types.js";
 import { touches } from "./verify.js";
 
@@ -21,6 +21,8 @@ export function formatFinding(finding: Finding): string {
 
 async function copyScanConfig(root: string, temp: string): Promise<string> {
   const config = object(parse(await readFile(await scanConfig(root), "utf8"))) ?? {};
+  const canonicalRoot = await realpath(root);
+  const copyRoot = basename(await mkdtemp(resolve(temp, ".scarlint-scan-")));
   for (const key of ["ruleDirs", "utilDirs"]) {
     const dirs = config[key] ?? [];
     if (!Array.isArray(dirs) || dirs.some((dir) => typeof dir !== "string")) {
@@ -28,10 +30,9 @@ async function copyScanConfig(root: string, temp: string): Promise<string> {
     }
     const copied = [];
     for (const [index, dir] of dirs.entries()) {
-      const path = inside(root, resolve(root, dir));
-      if (!path || path === ".") throw new ScarlintError(`Invalid staged scan directory in ${key}.`);
-      const source = await safePath(root, path);
-      const destination = `${key}/${index}`;
+      const source = await realpath(resolve(root, dir));
+      if (!inside(canonicalRoot, source)) throw new ScarlintError(`Invalid staged scan directory in ${key}.`);
+      const destination = `${copyRoot}/${key}/${index}`;
       await cp(source, resolve(temp, destination), {
         recursive: true,
         filter: async (file) => {
@@ -44,8 +45,12 @@ async function copyScanConfig(root: string, temp: string): Promise<string> {
     config[key] = copied;
   }
   delete config.testConfigs;
-  const file = resolve(temp, "sgconfig.yml");
-  await atomicWrite(file, stringify(config));
+  // A repository directory named sgconfig.yml can contain supported source files.
+  const occupied = await lstat(resolve(temp, "sgconfig.yml")).catch((error) => {
+    if (!missing(error)) throw error;
+  });
+  const file = resolve(temp, occupied ? `${copyRoot}.yml` : "sgconfig.yml");
+  await atomicWrite(file, stringify(config), true);
   return file;
 }
 
@@ -70,7 +75,7 @@ async function stagedFindings(root: string): Promise<Finding[]> {
       }
     }
     if (!paths.length) return [];
-    const config = await copyScanConfig(root, temp);
+    const config = await copyScanConfig(root, tree);
     return (await scan(tree, { config }, paths))
       .filter((finding) => touches(finding, hunks.get(finding.file) ?? [], "new"));
   } finally {

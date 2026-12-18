@@ -33,6 +33,10 @@ Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI ch
 3. Sửa một lỗi do trợ lý AI gây ra. Để phần sửa trong thư mục làm việc hoặc lưu vào commit mới nhất.
 4. Chạy `npx scarlint learn`. Xem quy tắc và các chỗ đã khớp trong dự án. Nhấn `y` để lưu, `n` để bỏ qua, hoặc `e` để sửa quy tắc rồi kiểm tra lại.
 
+5. Lưu `package.json`, tệp khóa phiên bản, `sgconfig.yml`, `.scarlint/` và cài đặt của trợ lý AI vào Git để ai tải dự án về cũng có các quy tắc.
+
+Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người chạy `npx scarlint init` một lần sau khi tải dự án về. Lệnh này dùng gói đã cài, vì vậy cần chạy `npm ci` trước. npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy; scarlint vẫn hoạt động bình thường.
+
 Gói này chưa có trên npm. Trong bản sao mã nguồn scarlint, chạy `npm ci`, `npm run build` và `npm pack`. Trong dự án của bạn, cài gói vừa tạo bằng `npm install -D "/đường/dẫn/đến/scarlint-0.1.0.tgz"` rồi làm tiếp từ bước 2.
 
 Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việc so với `HEAD` nếu có thay đổi. Nếu thư mục làm việc sạch, lệnh dùng commit `HEAD`. Lệnh in ra nguồn đã chọn và bỏ qua tệp mới chưa có phiên bản trước đó. Dùng `--no-diff` kèm mô tả nếu muốn kiểm chứng quy tắc chỉ bằng ví dụ.
@@ -56,10 +60,12 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | `check [paths...] [--json]` hoặc `check --staged [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
 | `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
 | `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần phát hiện trên máy này. |
-| `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ và quét dự án hiện tại trước khi lưu một đề xuất. |
+| `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ, quét dự án hiện tại rồi lưu một đề xuất. Khi chấp nhận quy tắc, bạn cũng chấp nhận các chỗ khớp đã có; chúng không chặn commit cho đến khi có người sửa những dòng đó. |
 | `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
 | `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
 | `--help`, `<command> --help`, `--version` | Xem cách dùng, trợ giúp cho từng lệnh hoặc phiên bản. `-h` cũng mở trợ giúp. |
+
+Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổi mọi lỗi thành `1`.
 
 | Mã thoát | Ý nghĩa |
 | --- | --- |

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ensureLayout, listRules, recordHits, saveRule } from "../src/store.js";
+import { ensureLayout, listRules, recordHits, saveRule, scanConfig } from "../src/store.js";
 import type { AcceptedCandidate } from "../src/types.js";
 
 test("saves unique document and test IDs and recovers corrupt hit state", async (t) => {
@@ -42,4 +42,25 @@ test("layout rejects a .scarlint junction outside the repo", async (t) => {
   await symlink(outside, join(root, ".scarlint"), "junction");
   await assert.rejects(ensureLayout(root));
   assert.deepEqual(await readdir(outside), []);
+});
+
+test("scan config rejects real paths outside the repo and requires its installed rules", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint config "));
+  const outside = await mkdtemp(join(tmpdir(), "scarlint external "));
+  t.after(async () => {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  });
+  await ensureLayout(root);
+  const config = join(root, "sgconfig.yml");
+  await symlink(outside, join(root, "escape"), "junction");
+  for (const key of ["ruleDirs", "utilDirs"]) {
+    await writeFile(config, key === "ruleDirs" ? "ruleDirs: [escape]\n" :
+      "ruleDirs: [.scarlint/rules]\nutilDirs: [escape]\n");
+    await assert.rejects(scanConfig(root), new RegExp(`${key}.*inside the repository`));
+  }
+  await writeFile(config, "ruleDirs: []\n");
+  await assert.rejects(scanConfig(root), /ruleDirs must list \.scarlint\/rules/);
+  await writeFile(config, "ruleDirs: ['./.scarlint/rules/']\n");
+  assert.equal(await scanConfig(root), config);
 });

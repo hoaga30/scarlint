@@ -57,7 +57,7 @@ export async function prune(root: string, options: { days: number; apply: boolea
   const tracked = await trackedFiles(root);
   const rules = await listRules(root);
   const cutoff = Date.now() - options.days * 86_400_000;
-  console.log("Hit counts are local to this machine.");
+  let listed = 0;
   for (const file of new Set(rules.map((rule) => rule.file))) {
     const documents = await loadDocuments(root, file);
     const removed: string[] = [];
@@ -78,8 +78,9 @@ export async function prune(root: string, options: { days: number; apply: boolea
         reasons.push("files globs match no tracked file");
       }
       if (rule.created && Date.parse(rule.created) < cutoff && rule.hits === 0) {
-        reasons.push(`older than ${options.days} days with no local hits`);
+        reasons.push(`created ${rule.created}, never triggered on this machine (limit ${options.days} days)`);
       }
+      if (reasons.length) listed++;
       if (reasons.length) console.log(sanitizeTerminal(`${rule.id}  ${reasons.join(", ")}`));
       if (reasons.length && options.apply && (options.yes || /^y$/i.test((await ask(`Remove ${rule.id}? [y/N] `)).trim()))) {
         removed.push(testFile);
@@ -93,4 +94,6 @@ export async function prune(root: string, options: { days: number; apply: boolea
     else await rm(path);
     for (const testFile of removed) await rm(testFile, { force: true });
   }
+  if (!listed) console.log("Nothing to prune.");
+  else if (!options.apply) console.log("Nothing was removed. Add --apply to remove these rules.");
 }

@@ -153,7 +153,7 @@ export async function review(
       }
       console.error(sanitizeTerminal(result.failures.join("\n")));
       const retry = (await ask("Edit again? [y/N] ")).trim().toLowerCase();
-      if (retry !== "y") return 0;
+      if (retry !== "y") return 5;
     }
   }
   for (const file of await saveRule(root, accepted)) console.log(sanitizeTerminal(file));

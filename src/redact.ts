@@ -12,7 +12,9 @@ const tokenPatterns = [
 ];
 const tokens = new RegExp(tokenPatterns.map((pattern) => pattern.source).join("|"), "g");
 const privateKey = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----[\s\S]*?-----END \1-----/g;
-const assignment = /(\b(?:(?:[\w.-]*)(?:password|passwd|secret(?:[_-]?key)?|token|api[_-]?key))["']?[ \t]*[:=][ \t]*)(["'`])([^\s"'\\`]{12,})\2/gi;
+const assignment = /(\b(?:(?:[\w.-]*)(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key))["']?[ \t]*[:=][ \t]*)(["'`])([^\s"'\\`]{12,})\2/gi;
+// Without quotes the value may be ordinary code, so ask for a long run with several digits.
+const bareAssignment = /(\b[\w.-]*(?:password|passwd|secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key)[ \t]*[:=][ \t]*)(?=(?:[A-Za-z+/=_-]*\d){3})(?=[\d+/=_-]*[A-Za-z])[\w+/=-]{16,}(?![\w.(\[])/gi;
 
 export const redact: Redact = (input) => {
   let count = 0;
@@ -24,6 +26,10 @@ export const redact: Redact = (input) => {
     .replace(assignment, (_match: string, prefix: string, quote: string) => {
       count++;
       return prefix + quote + "REDACTED" + quote;
+    })
+    .replace(bareAssignment, (_match: string, prefix: string) => {
+      count++;
+      return prefix + "REDACTED";
     })
     .replace(tokens, () => {
       count++;

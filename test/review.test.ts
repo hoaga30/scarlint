@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Interface } from "node:readline/promises";
 import { test } from "node:test";
-import { editorArgs, sanitizeTerminal } from "../src/review.js";
+import { editorArgs, review, sanitizeTerminal } from "../src/review.js";
 
 test("terminal controls cannot change the displayed review", () => {
   assert.equal(sanitizeTerminal("before\x1b[2J\x1b]0;title\x07after\r\u202E!"), "beforeafter!");
@@ -10,6 +14,39 @@ test("editor arguments preserve quoted Windows paths without shell interpretatio
   assert.deepEqual(editorArgs('"C:\\Program Files\\Edit\\editor.exe" --wait "two words"'),
     ["C:\\Program Files\\Edit\\editor.exe", "--wait", "two words"]);
   assert.throws(() => editorArgs('editor "unterminated'));
+});
+
+test("declining to edit again after failed verification returns 5", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint edit test "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const editor = join(root, "editor.cjs");
+  await writeFile(editor, 'require("node:fs").writeFileSync(process.argv[2], "invalid rule");');
+  const visual = process.env.VISUAL;
+  process.env.VISUAL = `"${process.execPath}" "${editor}"`;
+  t.after(() => {
+    if (visual === undefined) delete process.env.VISUAL;
+    else process.env.VISUAL = visual;
+  });
+  for (const stream of [process.stdin, process.stdout]) {
+    const original = Object.getOwnPropertyDescriptor(stream, "isTTY");
+    Object.defineProperty(stream, "isTTY", { value: true, configurable: true });
+    t.after(() => {
+      if (original) Object.defineProperty(stream, "isTTY", original);
+      else Reflect.deleteProperty(stream, "isTTY");
+    });
+  }
+  const questions: string[] = [];
+  t.mock.method(Interface.prototype, "question", async (question: string) => {
+    questions.push(question);
+    return questions.length === 1 ? "e" : "n";
+  });
+  assert.equal(await review(root, {
+    id: "no-bad", message: "Avoid bad calls", severity: "error",
+    documents: [{ id: "no-bad", language: "TypeScript", yaml: "id: no-bad\n" }],
+    examples: { valid: ["good()", "ok()"], invalid: ["bad()", "bad(1)"] },
+    existing: [], filesScanned: 0, scanMs: 0, notes: [],
+  }, { yes: false, allowExisting: false }), 5);
+  assert.match(questions[1] ?? "", /Edit again/);
 });
 
 test("accept re-verifies pending examples and installs the rule only after they pass", async (t) => {

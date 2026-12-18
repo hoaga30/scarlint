@@ -39,3 +39,12 @@ test("redact preserves delimiters, CRLF, and multiline private-key line counts",
   assert.match(result.text, /"db_password": "[^"]+", "secret": "has spaces here"/);
   assert.deepEqual(redact(""), { text: "", count: 0 });
 });
+
+test("redact covers secret_access_key and bare values but leaves ordinary code alone", () => {
+  for (const text of ['AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMIbPxRfiCYEXAMPLE"', "password=Zxcvbnm123456789"]) {
+    assert.equal(redact(text).count, 1, text);
+  }
+  for (const text of ["token = getTokenFromHeader2024(request)", "const token = response.data.accessToken", "password = previousPasswordValue"]) {
+    assert.equal(redact(text).count, 0, text);
+  }
+});

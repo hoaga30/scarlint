@@ -102,7 +102,28 @@ test("verify drops a variant that fails the primary examples with a note", async
   assert.equal(result.ok, true, JSON.stringify(result));
   if (result.ok) {
     assert.deepEqual(result.accepted.documents.map(({ id }) => id), ["no-legacy", "no-legacy-tsx"]);
-    assert.match(result.accepted.notes.join("\n"), /no-legacy-js.*JavaScript/);
+    assert.deepEqual(result.accepted.notes, ["No JavaScript version: rule or examples failed."]);
+  }
+});
+
+test("verify ignores the repository's ast-grep config and keeps repo-relative globs", async (t) => {
+  const opts = await repository(t, { "src/good.ts": "legacy(1);" });
+  const rule = { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['src/**/*.ts']\n" };
+  await writeFile(join(opts.root, "sgconfig.yml"), "invalid config");
+  const result = await verify({ ...opts, candidate: rule });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) assert.deepEqual(result.accepted.existing.map(({ file }) => file), ["src/good.ts"]);
+});
+
+test("verify reports unreadable sources without losing other findings", async (t) => {
+  const opts = await repository(t, { "src/good.ts": "legacy(1);", "src/encoded.ts": "legacy(2);" });
+  await writeFile(join(opts.root, "src/encoded.ts"), Buffer.from([0xff]));
+  const result = await verify(opts);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) {
+    assert.equal(result.accepted.filesScanned, 1);
+    assert.deepEqual(result.accepted.existing.map(({ file }) => file), ["src/good.ts"]);
+    assert.match(result.accepted.notes.join("\n"), /Skipped "src\/encoded\.ts"/);
   }
 });
 

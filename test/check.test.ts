@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,4 +44,61 @@ test("staged check uses the index in an unborn repo and filters partially staged
   const explicit = cli("check", "--json", "--", name);
   assert.equal(explicit.status, 1, explicit.stderr);
   assert.equal(JSON.parse(explicit.stdout).length, 2);
+});
+
+test("staged globs use repo-relative paths even with a staged config and similarly named directories", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint scoped "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const cli = (...args: string[]) => spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+  ], { cwd: root, encoding: "utf8" });
+  git("init");
+  assert.equal(cli("init", "--no-pre-commit").status, 0);
+  await writeFile(join(root, "sgconfig.yml"), "bad staged config");
+  git("add", "sgconfig.yml");
+  await writeFile(join(root, "sgconfig.yml"), "ruleDirs: [.scarlint/rules]\n");
+  await writeFile(join(root, ".scarlint/rules/no-bad.yml"),
+    "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n" +
+    "files: ['src/**/*.ts']\nignores: ['src/ignored.ts']\n");
+  for (const path of ["src", "ruleDirs", "utilDirs"]) {
+    await mkdir(join(root, path));
+    await writeFile(join(root, path, "source.ts"), "bad();\n");
+  }
+  await writeFile(join(root, "src/ignored.ts"), "bad();\n");
+  git("add", "src", "ruleDirs", "utilDirs");
+  const result = cli("check", "--staged", "--json");
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).map((f: { file: string }) => f.file), ["src/source.ts"]);
+});
+
+test("both gates check a pure rename into TypeScript and changes marked -diff", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint gates "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const cli = (args: string[], input?: string) => spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+  ], { cwd: root, encoding: "utf8", ...(input === undefined ? {} : { input }) });
+  git("init");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  assert.equal(cli(["init", "--no-pre-commit"]).status, 0);
+  await writeFile(join(root, ".scarlint/rules/no-bad.yml"),
+    "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n");
+  await writeFile(join(root, ".gitattributes"), "*.ts -diff\n");
+  await writeFile(join(root, "old.txt"), "bad();\n");
+  await writeFile(join(root, "binary.ts"), "good();\n");
+  git("add", "old.txt", "binary.ts", ".gitattributes");
+  git("commit", "-m", "Baseline");
+  git("mv", "old.txt", "renamed.ts");
+  await writeFile(join(root, "binary.ts"), "bad();\n");
+  git("add", "binary.ts");
+  const staged = cli(["check", "--staged", "--json"]);
+  assert.equal(staged.status, 1, staged.stderr);
+  assert.deepEqual(JSON.parse(staged.stdout).map((f: { file: string }) => f.file).sort(), ["binary.ts", "renamed.ts"]);
+  for (const file_path of ["binary.ts", "renamed.ts"]) {
+    const hook = cli(["hook", "claude"], JSON.stringify({ tool_input: { file_path } }));
+    assert.equal(hook.status, 2, hook.stderr);
+    assert.match(hook.stderr, /no-bad/);
+  }
 });

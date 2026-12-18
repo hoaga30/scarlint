@@ -113,7 +113,10 @@ function extract(raw: string): unknown {
       else if (!quoted && (char === "{" || char === "[")) depth++;
       else if (!quoted && (char === "}" || char === "]")) depth--;
     }
-    if (depth) break;
+    if (depth) {
+      starts.lastIndex = start.index + 1;
+      continue;
+    }
     starts.lastIndex = end;
     let parsed: unknown;
     try {

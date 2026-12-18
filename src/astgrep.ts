@@ -1,6 +1,7 @@
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { ScarlintError, type Finding, type Language, type LanguageOf, type RunRuleTests, type Scan } from "./types.js";
@@ -90,19 +91,45 @@ function parseFinding(cwd: string, line: string, number: number): Finding {
   };
 }
 
-export const scan: Scan = async (cwd, target, paths) => {
-  if (!paths.length) return [];
-  await Promise.all(paths.map(async (path) => {
-    if (!path) throw new ScarlintError("Cannot scan an empty path.");
-    try {
-      await stat(resolve(cwd, path));
-    } catch (error) {
-      throw new ScarlintError(`Cannot scan path ${JSON.stringify(path)}: ${(error as NodeJS.ErrnoException).code ?? "inaccessible"}.`);
+export async function readScanFile(cwd: string, path: string): Promise<Buffer | undefined> {
+  if (!path) throw new ScarlintError("Cannot scan an empty path.");
+  const file = resolve(cwd, path);
+  let bytes;
+  try {
+    if (!(await stat(file)).isFile()) return;
+    bytes = await readFile(file);
+  } catch (error) {
+    throw new ScarlintError(`Cannot scan path ${JSON.stringify(path)}: ${(error as NodeJS.ErrnoException).code ?? "inaccessible"}.`);
+  }
+  if (!isUtf8(bytes)) throw new ScarlintError(`Cannot scan ${JSON.stringify(path)}: invalid UTF-8.`);
+  if (bytes.length > 3_000_000) {
+    let lines = bytes.at(-1) === 10 ? 0 : 1;
+    for (const byte of bytes) {
+      if (byte === 10 && ++lines > 200_000) {
+        throw new ScarlintError(`Cannot scan ${JSON.stringify(path)}: exceeds 3,000,000 bytes and 200,000 lines.`);
+      }
     }
-  }));
+  }
+  return bytes;
+}
+
+type Target = Parameters<Scan>[1] & { config?: string };
+
+export async function scan(cwd: string, target: Target, paths: string[]): Promise<Finding[]> {
+  const unique = [...new Set(paths)];
+  for (let offset = 0; offset < unique.length; offset += 16) {
+    await Promise.all(unique.slice(offset, offset + 16).map((path) => readScanFile(cwd, path)));
+  }
+  return scanPrepared(cwd, target, unique);
+}
+
+/** Scan files already validated while preparing a verification snapshot. */
+export async function scanPrepared(cwd: string, target: Target, paths: string[]): Promise<Finding[]> {
+  if (!paths.length) return [];
   const args = [
     "scan", "--json=stream", "--color", "never", "--custom-languages", "ignore",
-    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : ["--config", resolve(cwd, target.config)]),
+    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : []),
+    ...(target.config ? ["--config", resolve(cwd, target.config)] : []),
     "--",
   ];
   const findings: Finding[] = [];
@@ -132,7 +159,7 @@ export const scan: Scan = async (cwd, target, paths) => {
   }
   await scanBatch();
   return findings;
-};
+}
 
 export const runRuleTests: RunRuleTests = async (configFile) => {
   const config = resolve(configFile);

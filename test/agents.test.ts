@@ -109,10 +109,16 @@ test("agent resolution skips relative and canonical current-directory PATH entri
   const other = join(dir, "relative tools");
   await mkdir(other);
   await shim(other, "claude", "throw new Error('must not run');");
+  const bin = join(dir, "node_modules", ".bin");
+  await mkdir(bin, { recursive: true });
+  await shim(bin, "claude", "throw new Error('must not run');");
+  const outside = join(await temp(t), "node_modules", ".bin");
+  await mkdir(outside, { recursive: true });
+  await shim(outside, "claude", "throw new Error('must not run');");
   const cwd = process.cwd();
   process.chdir(dir);
   try {
-    env(t, "PATH", [".", dir, "relative tools", ""].join(delimiter));
+    env(t, "PATH", [".", dir, "relative tools", other, bin, outside, ""].join(delimiter));
     env(t, "SCARLINT_AGENT_CMD");
     await assert.rejects(resolveAgent("auto", 10_000), /PATH/);
   } finally {

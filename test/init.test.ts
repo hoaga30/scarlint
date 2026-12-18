@@ -42,6 +42,7 @@ test("pre-commit is written once per repo and never into a shared hooks folder",
   await init(root, options);
   const hook = join(root, ".githooks", "pre-commit");
   assert.match(await readFile(hook, "utf8"), /scarlint check --staged/);
+  assert.doesNotMatch((await init(root, options)).join("\n"), /Existing pre-commit hook/);
   await writeFile(hook, "mine");
   assert.match((await init(root, options)).join("\n"), /Existing pre-commit hook/);
   assert.equal(await readFile(hook, "utf8"), "mine");

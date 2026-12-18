@@ -51,7 +51,8 @@ async function run(args: string[]): Promise<number> {
     return 0;
   }
   if (!command || ((command === "--help" || command === "-h") && !rest.length)) {
-    console.log(`Usage: scarlint <command> [options]\nCommands: ${Object.keys(commands).join(", ")}\nRun scarlint <command> --help for an example.`);
+    console.log(`Usage: scarlint <command> [options]\nCommands: ${Object.keys(commands).join(", ")}\nRun scarlint <command> --help for an example.
+Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not expressible as a rule, 5 no rule passed the checks.`);
     return 0;
   }
   if (!Object.hasOwn(commands, command)) usage(`Unknown command ${command}.`);
@@ -134,20 +135,26 @@ async function run(args: string[]): Promise<number> {
         return relative;
       }));
       const findings = await check(repo, paths, staged);
-      if (flag("json")) console.log(JSON.stringify(findings));
+      if (flag("json")) console.log(JSON.stringify(findings).replace(/[\u007f-\u009f]/g,
+        (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
       else for (const finding of findings) console.log(formatFinding(finding));
-      return findings.some((finding) => finding.severity === "error") ? 1 : 0;
+      const errors = findings.filter((finding) => finding.severity === "error").length;
+      if (staged && errors) console.error(`scarlint blocked this commit: ${errors} error${errors === 1 ? "" : "s"} on staged lines.`);
+      return errors ? 1 : 0;
     }
     case "test": {
       const result = await runRuleTests(await scanConfig(await root()));
       if (result.output) console.log(sanitizeTerminal(result.output.trimEnd()));
       return result.ok ? 0 : 1;
     }
-    case "list":
-      for (const rule of await listRules(await root())) {
+    case "list": {
+      const rules = await listRules(await root());
+      console.log(rules.length ? "RULE  LANGUAGE  SEVERITY  CREATED  SOURCE  TIMES TRIGGERED (this machine)" : "No rules yet. Run scarlint learn after fixing a mistake.");
+      for (const rule of rules) {
         console.log(sanitizeTerminal([rule.id, rule.language, rule.severity, rule.created ?? "", rule.source ?? "", rule.hits].join("  ")));
       }
       return 0;
+    }
     case "accept":
       return accept(await root(), positionals[0]);
     case "prune": {

@@ -98,16 +98,25 @@ export async function init(root: string, options: InitOptions): Promise<string[]
   for (const [file, source] of settings) {
     await mkdir(dirname(file), { recursive: true });
     await atomicWrite(file, source);
+    messages.push(inside(root, file) ?? file);
   }
   if (hookPath) {
     const command = "npx --no-install scarlint check --staged";
     if (!hookPath.ours) {
       messages.push(`This repo uses a shared hooks folder (${hookPath.file}), left untouched. Add this line to its pre-commit hook: ${command}`);
     } else if (!await createOnce(hookPath.file, `#!/bin/sh\n${command}\n`, 0o755)) {
-      messages.push(`Existing pre-commit hook. Add this line: ${command}`);
+      if (!(await readOptional(hookPath.file))?.includes(command)) {
+        messages.push(`Existing pre-commit hook. Add this line: ${command}`);
+      }
+    } else {
+      messages.push(inside(await real(root), hookPath.file) ?? hookPath.file);
     }
   }
-  if (workflowPath) await createOnce(workflowPath, workflow);
-  if (options.agents.includes("codex")) messages.push("Trust the Codex hook through /hooks.");
+  if (workflowPath) {
+    messages.push(await createOnce(workflowPath, workflow)
+      ? ".github/workflows/scarlint.yml" : "Existing .github/workflows/scarlint.yml left unchanged.");
+  }
+  if (options.agents.includes("codex")) messages.push("Trust the Codex hook: open Codex here and run /hooks.");
+  messages.push("Commit these files so that everyone who clones the repo gets the rules.");
   return messages;
 }

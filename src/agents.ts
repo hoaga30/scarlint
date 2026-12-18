@@ -10,6 +10,13 @@ const windows = process.platform === "win32";
 const limit = 1024 * 1024;
 const names = ["claude", "codex", "grok"] as const;
 const windowsExtensions = [".exe", ".cmd", ".com"];
+/** npx puts the repo's node_modules/.bin first on PATH; a cloned repo must not supply the agent. */
+function fromProject(cwd: string, dir: string): boolean {
+  const path = relative(cwd, dir);
+  const inside = !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
+  return inside || /[\\/]node_modules[\\/]\.bin$/i.test(dir);
+}
+
 const absolute = (path: string) => isAbsolute(path) && (!windows || /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(path));
 
 async function executable(path: string): Promise<string | undefined> {
@@ -35,7 +42,7 @@ async function locate(program: string): Promise<string | undefined> {
     const dir = windows ? entry.replace(/^"(.*)"$/, "$1") : entry;
     if (!absolute(dir)) continue;
     const resolved = await realpath(dir).catch(() => undefined);
-    if (!resolved || !relative(cwd, resolved)) continue;
+    if (!resolved || fromProject(cwd, resolved)) continue;
     const file = await executable(join(resolved, program));
     if (file) return file;
   }
@@ -208,7 +215,7 @@ function agent(name: AgentName, program: string, customArgs: string[], timeoutMs
         }
         return await run(name, program, args, cwd, input, timeoutMs, answerFile);
       } finally {
-        await rm(cwd, { recursive: true, force: true });
+        await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     },
   };

@@ -33,6 +33,10 @@ Use Node.js 20 or later, a Git repository, and a working AI CLI for `learn`. sca
 3. Fix a mistake the agent made. Leave the fix in your working tree or make it the latest commit.
 4. Run `npx scarlint learn`. Review the rule and existing matches. Press `y` to save, `n` to discard, or `e` to edit and recheck the rule.
 
+5. Commit `package.json`, the lockfile, `sgconfig.yml`, `.scarlint/` and the agent settings, so that everyone who clones the repo gets the rules.
+
+The pre-commit hook lives in `.git/hooks`, so each person runs `npx scarlint init` once after cloning. It uses the installed package and needs `npm ci` first. npm may warn that the install script of `@ast-grep/cli` did not run; scarlint works without it.
+
 The package is not on npm yet. In a clone of scarlint, run `npm ci`, `npm run build`, and `npm pack`. In your project, install the resulting tarball with `npm install -D "/path/to/scarlint-0.1.0.tgz"`, then start at step 2.
 
 By default, `learn` uses the working tree diff against `HEAD` if the working tree is dirty, or the `HEAD` commit otherwise. It prints the source it chose. It skips new files with no earlier version. Use `--no-diff` with a description to learn from examples alone.
@@ -56,10 +60,12 @@ The AI can revise a failed candidate using the check failures, up to three total
 | `check [paths...] [--json]` or `check --staged [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index. Print findings, including warnings. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
 | `list` | Show rule ID, language, severity, creation date, source, and local hit count. |
-| `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches before saving it. |
+| `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches, then save it. Accepting a rule also accepts the existing matches it showed; they do not block commits until someone changes those lines. |
 | `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
 | `hook claude` or `hook codex` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
 | `--help`, `<command> --help`, `--version` | Show usage, command help, or version. `-h` also shows help. |
+
+Some shells replace exit codes: `powershell -Command` turns every failure into `1`.
 
 | Exit code | Meaning |
 | --- | --- |

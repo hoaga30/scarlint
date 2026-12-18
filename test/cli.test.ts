@@ -62,3 +62,26 @@ test("description-only learn verifies a local agent reply and queues it for revi
   const pending = JSON.parse(await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8"));
   assert.match(pending.documents[0].yaml, /source: description/);
 });
+
+test("check JSON escapes C1 controls without changing decoded text", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { ensureLayout } = await import("../src/store.js");
+  const root = await mkdtemp(join(tmpdir(), "scarlint controls "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  await ensureLayout(root);
+  await writeFile(join(root, ".scarlint/rules/no-bad.yml"),
+    "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: 'bad($ARG)'}\n");
+  const text = 'bad("\x7f\x85\x9b\x9f")';
+  await writeFile(join(root, "source.ts"), text + ";");
+  const result = spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), "check", "--json", "source.ts",
+  ], { cwd: root, encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.doesNotMatch(result.stdout, /[\x7f-\x9f]/);
+  assert.match(result.stdout, /\\u007f\\u0085\\u009b\\u009f/);
+  assert.equal(JSON.parse(result.stdout)[0].text, text);
+});
