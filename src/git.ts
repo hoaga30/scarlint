@@ -181,15 +181,22 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths }) => {
   // A pathspec containing only a rename destination hides the source from Git.
   const entries = await diffPaths(root, options, revisions);
   const wanted = paths && new Set(paths);
+  const patches: DiffPath[] = [];
   for (const entry of entries) {
-    if (wanted && !wanted.has(entry.path)) continue;
+    if (!languageOf(entry.path) || (wanted && !wanted.has(entry.path))) continue;
     if (entry.status.startsWith("R") && !languageOf(entry.oldPath) && languageOf(entry.path)) {
       result.set(entry.path, [{ old: { start: 0, count: 0 }, new: { start: 1, count: Number.MAX_SAFE_INTEGER } }]);
       continue;
     }
-    const patch = await filePatch(root, options, revisions, entry);
-    result.set(entry.path, parseHunks(patch));
+    result.set(entry.path, []);
+    patches.push(entry);
   }
+  // One Git process per file is slow to start on Windows, so run several at once.
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let entry = patches.shift(); entry; entry = patches.shift()) {
+      result.set(entry.path, parseHunks(await filePatch(root, options, revisions, entry)));
+    }
+  }));
   return result;
 };
 
