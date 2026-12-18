@@ -442,7 +442,7 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
       });
       const scanPaths = paths;
       filesScanned = scanPaths.length;
-      existing = (await scanPrepared(snapshot ?? root, { config: await isolatedConfig(snapshot ?? work, rules) }, scanPaths)).filter((finding) =>
+      existing = (await scanPrepared(snapshot ?? root, { config: await isolatedConfig(snapshot ?? work, rules) }, scanPaths, true)).filter((finding) =>
         !touches(finding, hunks.get(finding.file) ?? [], "new"),
       ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
       if (existing.length > maxExisting) {
@@ -470,8 +470,10 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
 export type Snippet = string | { code: string; path?: string };
 
 function snippetPathSafe(path: string): boolean {
-  return path.length <= 200 && safePath(path) && path.split(/[\\/]/).every((part) =>
-    !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com[1-9\u00B9\u00B2\u00B3]|lpt[1-9\u00B9\u00B2\u00B3])(?:\.|$)/i.test(part));
+  if (path.length > 200) return false;
+  if (process.platform === "win32") return safePath(path) && !/[\x00-\x1f]/.test(path);
+  return Boolean(path) && !path.includes("\0") && !isAbsolute(path) && !/^(?:[a-z]:[\\/]|\\)/i.test(path) &&
+    path.split("/").every((part) => part && part !== "." && part !== "..");
 }
 
 function neutralPath(document: RuleDocument): string {
@@ -490,7 +492,7 @@ function neutralPath(document: RuleDocument): string {
 async function scanSnippet(documents: RuleDocument[], snippet: Snippet) {
   const code = typeof snippet === "string" ? snippet : snippet.code;
   const requested = typeof snippet === "string" ? undefined : snippet.path;
-  const path = requested && snippetPathSafe(requested) ? requested.replace(/\\/g, "/") : neutralPath(documents[0]!);
+  const path = requested && snippetPathSafe(requested) ? (process.platform === "win32" ? requested.replace(/\\/g, "/") : requested) : neutralPath(documents[0]!);
   const document = documents.find((entry) => entry.language === languageOf(path));
   if (!document) return { path, code, covered: false, parsed: true, matched: false };
   const work = await mkdtemp(join(tmpdir(), "scarlint-snippet-"));
@@ -529,8 +531,13 @@ export async function independentCheck(documents: RuleDocument[], examples: Reco
   return failures;
 }
 
-export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean, path?: string): Promise<boolean> {
-  if (hasSecret(code)) throw new Error("Fit review snippet contains a likely secret.");
-  const result = await scanSnippet(documents, path === undefined ? code : { code, path });
-  return !result.parsed || result.matched === flagsAllowed;
+export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean, path?: string): Promise<"confirmed" | "refuted" | "unevaluable"> {
+  if (hasSecret(code) || (path !== undefined && !snippetPathSafe(path))) return "unevaluable";
+  try {
+    const result = await scanSnippet(documents, path === undefined ? code : { code, path });
+    if (!result.parsed || !result.covered) return "unevaluable";
+    return result.matched === flagsAllowed ? "confirmed" : "refuted";
+  } catch {
+    return "unevaluable";
+  }
 }

@@ -18,8 +18,14 @@ async function unresolvedLink(root: string, file: string): Promise<boolean> {
   let path = root;
   for (const part of file.split("/")) {
     path = resolve(path, part);
-    const stat = await lstat(path).catch(() => undefined);
-    if (stat?.isSymbolicLink() && !await realpath(path).catch(() => undefined)) return true;
+    const stat = await lstat(path).catch((error) => {
+      if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return undefined;
+      throw new ScarlintError(redact(String(error)).text);
+    });
+    if (stat?.isSymbolicLink() && !await realpath(path).catch((error) => {
+      if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return undefined;
+      throw new ScarlintError(redact(String(error)).text);
+    })) return true;
     if (!stat) return false;
   }
   return false;
@@ -39,10 +45,10 @@ async function defaults(root: string): Promise<string[]> {
       .map((entry) => `.cursor/rules/${entry.name}`).sort());
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ELOOP" ||
-        (missing(error) && await unresolvedLink(root, ".cursor/rules"))) {
+        (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "") && await unresolvedLink(root, ".cursor/rules"))) {
       log("Skipping .cursor/rules: unresolved symlink.");
     } else if (!missing(error) && (error as NodeJS.ErrnoException).code !== "ENOTDIR") {
-      throw new ScarlintError(redact(String(error)).text, undefined, 2);
+      throw new ScarlintError(redact(String(error)).text, undefined, error instanceof ScarlintError ? error.exitCode : 1);
     }
   }
   return paths;
@@ -65,7 +71,7 @@ export async function readInstructions(root: string, cwd: string, paths: string[
     }
     let bytes: Buffer;
     try {
-      const target = explicit ? await safePath(root, file) : await realpath(resolve(root, file));
+      const target = explicit ? await safePath(root, file, 2) : await realpath(resolve(root, file));
       if (inside(canonicalRoot, await realpath(target)) === undefined) {
         log(`Skipping ${display}: points outside the repository.`);
         continue;
@@ -91,7 +97,7 @@ export async function readInstructions(root: string, cwd: string, paths: string[
         if ((error as NodeJS.ErrnoException).code === "ELOOP" || await unresolvedLink(root, file)) log("Skipping " + display + ": unresolved symlink.");
         continue;
       }
-      throw new ScarlintError(redact(String(error)).text, undefined, 2);
+      throw new ScarlintError(redact(String(error)).text, undefined, error instanceof ScarlintError ? error.exitCode : 1);
     }
     const content = bytes.toString("utf8");
     if (seen.has(content)) continue;
@@ -121,12 +127,21 @@ async function checkIndependent(accepted: AcceptedCandidate, snippets: Promise<R
   }
 }
 
-async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent, lastAttempt = false): Promise<string[]> {
+async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent, lastAttempt = false, kept: NonNullable<ReturnType<typeof parseFit>>[] = []): Promise<string[]> {
   try {
+    const failures: string[] = [];
+    for (const previous of kept) {
+      if (await checkFitClaim(accepted.documents, previous.code, true, previous.path) !== "refuted") {
+        failures.push(redact("Fit review: " + previous.reason).text);
+      }
+    }
+    if (failures.length) return failures;
     const objection = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
     if (!objection) return [];
-    if (objection.claim !== "unstated_name" && !await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed", objection.path)) return [];
-    if (lastAttempt && objection.claim === "misses_violation") {
+    const status = objection.claim === "unstated_name" ? "confirmed" : await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed", objection.path);
+    if (status === "refuted") return [];
+    if (status === "confirmed" && objection.claim === "flags_allowed") kept.push(objection);
+    if (lastAttempt && objection.claim === "misses_violation" && status === "confirmed") {
       accepted.notes.push(redact("May miss: " + objection.reason).text);
       return [];
     }
@@ -138,6 +153,7 @@ async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent, l
 
 async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promise<LearnResult> {
   if (item.verdict === "rule") {
+    const kept: NonNullable<ReturnType<typeof parseFit>>[] = [];
     let snippets: Promise<ReturnType<typeof parseIndependent>> | undefined;
     return learn({
       ...opts, source: null, description: item.description! + "\nContext (instruction file):\n" + item.context, importing: true,
@@ -149,7 +165,7 @@ async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promis
           accepted.independentFailed = true;
           return independent;
         }
-        const fit = await checkFit(item, accepted, agent, lastAttempt);
+        const fit = await checkFit(item, accepted, agent, lastAttempt, kept);
         if (fit.length) accepted.fitFailed = true;
         return fit;
       },

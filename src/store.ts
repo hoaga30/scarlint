@@ -8,13 +8,13 @@ export function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
-export async function safePath(root: string, path: string): Promise<string> {
+export async function safePath(root: string, path: string, symlinkExitCode = 1): Promise<string> {
   let file = root;
   for (const part of path.split("/")) {
     file = join(file, part);
     try {
       if ((await lstat(file)).isSymbolicLink()) {
-        throw new ScarlintError(`Refusing to follow a symlink at ${path}.`);
+        throw new ScarlintError(`Refusing to follow a symlink at ${path}.`, undefined, symlinkExitCode);
       }
     } catch (error) {
       if (!missing(error)) throw error;

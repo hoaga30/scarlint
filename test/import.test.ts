@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile, symlink, realpath } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, symlink, realpath, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { accept } from "../src/review.js";
 import type { Agent } from "../src/types.js";
 
 const files = [{ file: "AGENTS.md", lines: ["Avoid bad calls", "Never eval", "No default exports", "Write clear names"] }];
-const entry = (line: number, verdict: string, extra = {}) => ({ file: "AGENTS.md", line, quote: files[0]!.lines[line - 1], verdict, reason: "Convention", ...extra });
+const entry = (line: number, verdict: string, extra = {}) => ({ file: "F1", line, quote: files[0]!.lines[line - 1], verdict, reason: "Convention", ...extra });
 const rule = entry(1, "rule", { description: "Avoid bad calls in every file" });
 const reply = (items: unknown[]) => JSON.stringify({ items });
 const fake = (ask: (prompt: string) => string): Agent => ({ name: "custom", ask: async (prompt) => ask(prompt) });
@@ -152,16 +152,20 @@ test("instruction names are redacted in plans and errors", async (t) => {
   await git(root, ["init"]);
   const secret = "ghp_" + "a".repeat(36);
   const file = secret + ".md";
+  const second = "ghp_" + "b".repeat(36) + ".md";
+  await writeFile(join(root, second), "Never eval");
   await writeFile(join(root, file), "Avoid bad calls");
   const output: string[] = [];
   t.mock.method(console, "log", (line: string) => output.push(line));
   const agent = fake((prompt) => {
     assert.ok(!prompt.includes(secret));
     assert.match(prompt, /REDACTED\.md/);
-    return reply([{ ...rule, file: "REDACTED.md" }]);
+    assert.match(prompt, /"file":"F2","name":"REDACTED.md"/);
+    return reply([rule, { ...entry(2, "not_checkable"), file: "F2", line: 1 }]);
   });
-  assert.equal(await importRules({ root, cwd: root, paths: [file], yes: false, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 0);
-  assert.match(output.join("\n"), /REDACTED\.md:1/);
+  assert.equal(await importRules({ root, cwd: root, paths: [file, second], yes: false, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 0);
+  assert.match(output.join("\n"), /REDACTED\.md:1  Avoid bad calls/);
+  assert.match(output.join("\n"), /REDACTED\.md:1  Never eval/);
   assert.ok(!output.join("\n").includes(secret));
   await assert.rejects(readInstructions(root, root, [secret + "-missing.md"]), (error: Error) => !error.message.includes(secret) && error.message.includes("REDACTED"));
 });
@@ -197,7 +201,7 @@ test("reserved files are refused and unresolved default links are skipped", asyn
 test("triage retains distinct rules sharing one quote", () => {
   const second = { ...rule, description: "Ban interfaces in every file" };
   const result = parseTriage(reply([rule, second, rule]), files, [], []);
-  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second]);
+  assert.deepEqual(result.items.map(({ context, ...item }) => item), [rule, second].map(item => ({ ...item, file: "AGENTS.md" })));
   assert.equal(result.dropped, 1);
 });
 
@@ -328,7 +332,7 @@ test("starter fit objection queues without regeneration", async (t) => {
     if (prompt.includes("_BEGIN_FILES>>>")) return reply([{ ...entry(2, "starter", { id: "no-eval" }), line: 1 }]);
     assert.match(prompt, /_BEGIN_FIT>>>/);
     assert.ok(!prompt.includes(secret));
-    assert.match(prompt, /REDACTED/);
+    assert.match(prompt, /\[redacted\]/);
     return '{"fits":false,"reason":"Unstated name","code":"eval","claim":"unstated_name"}';
   });
   assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 3);
@@ -336,6 +340,88 @@ test("starter fit objection queues without regeneration", async (t) => {
   const pending = await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8");
   assert.match(pending, /Unstated name/);
   assert.ok(!pending.includes(secret));
-  assert.match(pending, /REDACTED/);
+  assert.match(pending, /\[redacted\]/);
   assert.equal(await accept(root, "no-eval"), 0);
+});
+
+test("confirmed false positives survive retries and unevaluable misses queue", async (t) => {
+  for (const blocking of [true, false]) {
+    const root = await mkdtemp(join(tmpdir(), "scarlint retained "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await git(root, ["init"]);
+    await writeFile(join(root, "AGENTS.md"), "Avoid bad calls except inside wrapper");
+    await writeFile(join(root, "source.ts"), "bad();");
+    let fitCalls = 0;
+    let generations = 0;
+    const agent = fake((prompt) => {
+      if (prompt.includes("_BEGIN_FILES>>>")) return reply([{ ...rule, quote: "Avoid bad calls except inside wrapper" }]);
+      if (prompt.includes("_BEGIN_SENTENCE>>>")) return independent;
+      if (prompt.includes("_BEGIN_FIT>>>")) {
+        fitCalls++;
+        return JSON.stringify(blocking && fitCalls === 1
+          ? { fits: false, reason: "Flags wrapper", code: "function wrapper() { bad(); }", path: "src/example.ts", claim: "flags_allowed" }
+          : { fits: false, reason: "Misses direct violation", code: blocking ? "bad(2);" : "const = ;", path: "src/example.ts", claim: "misses_violation" });
+      }
+      generations++;
+      return candidate;
+    });
+    assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 3);
+    assert.equal(generations, 3);
+    assert.equal(fitCalls, blocking ? 1 : 3);
+    const queued = await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8");
+    assert.match(queued, blocking ? /Flags wrapper/ : /Misses direct violation/);
+    assert.doesNotMatch(queued, /May miss:/);
+    await assert.rejects(readFile(join(root, ".scarlint/rules/no-bad.yml")), { code: "ENOENT" });
+  }
+});
+
+test("partial string matches redact source context in fit, review and pending", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint fragment "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  const secret = "samplePass12345";
+  await writeFile(join(root, "AGENTS.md"), "Avoid string literals");
+  await writeFile(join(root, "source.ts"), 'const password = "' + secret + '";');
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  const agent = fake((prompt) => {
+    if (prompt.includes("_BEGIN_FILES>>>")) return reply([{ ...rule, quote: "Avoid string literals", description: "Avoid string literals everywhere" }]);
+    if (prompt.includes("_BEGIN_SENTENCE>>>")) return JSON.stringify({ violates: ['"foo";', '"bar";', '"baz";'], obeys: ["1;", "2;", "3;"] });
+    if (prompt.includes("_BEGIN_FIT>>>")) {
+      assert.ok(!prompt.includes(secret));
+      assert.match(prompt, /"text":"\[redacted\]"/);
+      return '{"fits":false,"reason":"Unstated name","code":"name","claim":"unstated_name"}';
+    }
+    return JSON.stringify({ decision: "rule", reason: "Syntax", candidate: {
+      ruleYaml: "id: no-string\nlanguage: TypeScript\nseverity: error\nmessage: Avoid string literals\nrule: {kind: string}\n",
+      examples: { valid: ["1;", "2;"], invalid: ['"foo";', '"bar";'] },
+    } });
+  });
+  assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 3);
+  const pending = await readFile(join(root, ".scarlint/pending/no-string.json"), "utf8");
+  assert.ok(!pending.includes(secret));
+  assert.match(pending, /"text": "\[redacted\]"/);
+  assert.ok(!output.join("\n").includes(secret));
+  assert.match(output.join("\n"), /\[redacted\]/);
+});
+
+test("discovery reports dangling directory links and preserves operational exit codes", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint discovery "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "AGENTS.md"), "Avoid bad calls");
+  await assert.rejects(readInstructions(root, root, ["missing.md"]), { exitCode: 1 });
+  await assert.rejects(readInstructions(root, root, ["../outside.md"]), { exitCode: 2 });
+  if (process.platform === "win32") return;
+  await writeFile(join(root, "regular-file"), "file");
+  await symlink("regular-file/child", join(root, ".cursor"));
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  assert.equal((await readInstructions(root, root, [])).length, 1);
+  assert.match(output.join("\n"), /Skipping .cursor\/rules: unresolved symlink/);
+  await chmod(join(root, "AGENTS.md"), 0);
+  try {
+    if (process.getuid?.() !== 0) await assert.rejects(readInstructions(root, root, []), { exitCode: 1 });
+  } finally {
+    await chmod(join(root, "AGENTS.md"), 0o600);
+  }
 });

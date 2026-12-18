@@ -29,8 +29,8 @@ export interface Item {
 export function triagePrompt(files: InstructionFile[], languages: string[], installed: CatalogEntry[], starters: CatalogEntry[], retry = false): string {
   const data = safeJson({
     languages, installed, starters,
-    files: files.map(({ file, lines }) => ({
-      file,
+    files: files.map(({ file, lines }, index) => ({
+      file: `F${index + 1}`, name: file,
       lines: lines.map((line, i) => `${i + 1}: ${line}`),
     })),
   });
@@ -45,7 +45,7 @@ Return one item per banned thing, even when items share the same quote. Banning 
 Conventions about Markdown or other non-source-code files are not_checkable.
 Use not_checkable when code that obeys the sentence could have the same syntax shape as the mistake.
 Languages named in a description must come from the files the sentence is about, drawn from the project languages listed.
-Return a JSON object with an items array. Each item has file, line (1-based), quote (verbatim from that line), verdict, reason. For rule include description (one self-contained sentence of 10-500 characters specifying what to ban, what to write instead and folder scope). For starter or covered include the corresponding catalog id. At most 40 items.
+Return a JSON object with an items array. Each item has file (the opaque file id), line (1-based), quote (verbatim from that line), verdict, reason. For rule include description (one self-contained sentence of 10-500 characters specifying what to ban, what to write instead and folder scope). For starter or covered include the corresponding catalog id. At most 40 items.
 A starter verdict is correct only when the starter rule enforces the sentence itself, not a neighboring convention. Apply the same standard to covered. Starter and covered are wrong if the sentence concerns a different language than the catalog entry.
 An example in parentheses illustrates the sentence; never ban only the example. Do not guess API names, arguments or folders absent from the file; use not_checkable. Conditions from headings and surrounding sentences must appear in the description. If syntax or a path cannot express those conditions, use not_checkable.
 Worked examples:
@@ -75,7 +75,7 @@ function validate(value: unknown, files: InstructionFile[], installed: Set<strin
   if (typeof file !== "string" || typeof line !== "number" || !Number.isInteger(line)
       || typeof quote !== "string" || !collapse(quote)
       || typeof reason !== "string" || !reason.trim()) return;
-  const lines = files.find((entry) => entry.file === file)?.lines;
+  const lines = files.find((_, index) => file === `F${index + 1}`)?.lines;
   if (!lines) return;
   const matches = lines.flatMap((text, i) => collapse(text).includes(collapse(quote)) ? [i + 1] : []);
   const corrected = matches.includes(line) ? line : matches.length === 1 ? matches[0] : undefined;
@@ -110,7 +110,7 @@ export function parseTriage(raw: string, files: InstructionFile[], installed: Ca
       continue;
     }
     seen.add(key!);
-    items.push(item);
+    items.push({ ...item, file: files[Number(item.file.slice(1)) - 1]!.file });
   }
   return { items, dropped };
 }
@@ -179,7 +179,7 @@ export function parseFit(raw: string) {
   if (reply?.fits === false && typeof reply.reason === "string" && reply.reason.trim()
       && typeof reply.code === "string" && reply.code.trim()
       && (reply.claim === "flags_allowed" || reply.claim === "misses_violation" || reply.claim === "unstated_name")) {
-    return { reason: reply.reason, code: reply.code, claim: reply.claim, path: typeof reply.path === "string" ? reply.path : undefined };
+    return { reason: reply.reason, code: reply.code, claim: reply.claim, path: typeof reply.path === "string" ? reply.path : reply.path === undefined ? undefined : "" };
   }
   throw new Error("Invalid fit review reply.");
 }

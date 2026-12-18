@@ -217,15 +217,17 @@ test("snippet scans respect scope, language and safe fallback paths", async () =
     'Violates but unmatched (other/index.ts): "legacy(1);"',
     'Violates but language is not covered (src/example.mjs): "legacy(1);"',
   ]);
-  assert.equal(await checkFitClaim(documents, code, true, "src/auth/exports/index.ts"), false);
-  assert.equal(await checkFitClaim(documents, code, false, "other/index.ts"), true);
-  assert.equal(await checkFitClaim(documents, code, true, "../../x.ts"), true);
-  assert.equal(await checkFitClaim(documents, code, true, "C:/x.ts"), true);
-  assert.equal(await checkFitClaim(documents, "const = ;", true, "src/example.ts"), true);
-  assert.equal(await checkFitClaim(documents, code, false, "src/example.js"), true);
-  assert.equal(await checkFitClaim(documents, code, true, "src/example.js"), false);
+  assert.equal(await checkFitClaim(documents, code, true, "src/auth/exports/index.ts"), "refuted");
+  assert.equal(await checkFitClaim(documents, code, false, "other/index.ts"), "confirmed");
+  assert.equal(await checkFitClaim(documents, code, true, "../../x.ts"), "unevaluable");
+  assert.equal(await checkFitClaim(documents, code, true, "C:/x.ts"), "unevaluable");
+  assert.equal(await checkFitClaim(documents, "const = ;", true, "src/example.ts"), "unevaluable");
+  assert.equal(await checkFitClaim(documents, code, false, "src/example.js"), "unevaluable");
+  assert.equal(await checkFitClaim(documents, code, true, "src/example.js"), "unevaluable");
+  const special = [{ ...documents[0]!, yaml: candidate.ruleYaml + "files: ['src/special*.ts']\n" }];
+  assert.equal(await checkFitClaim(special, code, true, "src/special:case.ts"), process.platform === "win32" ? "unevaluable" : "confirmed");
   for (const device of ["COM\u00B9", "LPT\u00B2", "COM\u00B3"]) {
-    assert.equal(await checkFitClaim(documents, code, true, `other/${device}.ts`), true);
+    assert.equal(await checkFitClaim(documents, code, true, `other/${device}.ts`), process.platform === "win32" ? "unevaluable" : "refuted");
   }
 });
 

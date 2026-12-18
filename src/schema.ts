@@ -1,4 +1,5 @@
 import { isAlias, isMap, isNode, isScalar, parseAllDocuments, visit } from "yaml";
+import { redact } from "./redact.js";
 import type { Language } from "./types.js";
 
 const allowed = new Set(["id", "language", "severity", "message", "note", "rule", "constraints", "utils", "files", "ignores", "metadata"]);
@@ -34,7 +35,7 @@ export function checkRule(yaml: string): { rule?: Rule; failures: string[] } {
   }
   for (const { key } of doc.contents.items) {
     if (!isScalar(key) || typeof key.value !== "string" || !allowed.has(key.value)) {
-      failures.push(`Unexpected top-level rule key ${isScalar(key) ? JSON.stringify(key.value) : "(non-string key)"}.`);
+      failures.push(`Unexpected top-level rule key ${isScalar(key) ? JSON.stringify(typeof key.value === "string" ? redact(key.value).text : key.value) : "(non-string key)"}.`);
     }
   }
   const id = doc.get("id");

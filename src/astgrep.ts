@@ -1,3 +1,4 @@
+import { redact } from "./redact.js";
 import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -67,7 +68,7 @@ function coordinate(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function parseFinding(cwd: string, line: string, number: number): Finding {
+function parseFinding(cwd: string, line: string, number: number, redactMatch: boolean): Finding {
   const error = new ScarlintError(`Invalid ast-grep JSON finding on output line ${number}.`);
   let match;
   try {
@@ -85,9 +86,15 @@ function parseFinding(cwd: string, line: string, number: number): Finding {
       !coordinate(end?.line) || !coordinate(end.column) ||
       end.line < start.line || (end.line === start.line && end.column < start.column)) throw error;
   const file = relative(cwd, resolve(cwd, match.file)).split(process.platform === "win32" ? "\\" : "/").join("/");
+  let text = match.text;
+  if (redactMatch) {
+    // Use the source lines from the same scan, even if the file changes afterwards.
+    text = typeof match.lines !== "string" || redact(match.lines).text !== match.lines
+      ? "[redacted]" : redact(text).text;
+  }
   return {
     ruleId: match.ruleId, severity: match.severity, message: match.message,
-    file, line: start.line + 1, column: start.column + 1, endLine: end.line + 1, text: match.text,
+    file, line: start.line + 1, column: start.column + 1, endLine: end.line + 1, text,
   };
 }
 
@@ -124,7 +131,7 @@ export async function scan(cwd: string, target: Target, paths: string[]): Promis
 }
 
 /** Scan files already validated for verification. */
-export async function scanPrepared(cwd: string, target: Target, paths: string[]): Promise<Finding[]> {
+export async function scanPrepared(cwd: string, target: Target, paths: string[], redactMatches = false): Promise<Finding[]> {
   if (!paths.length) return [];
   const args = [
     "scan", "--json=stream", "--color", "never", "--custom-languages", "ignore",
@@ -147,7 +154,7 @@ export async function scanPrepared(cwd: string, target: Target, paths: string[])
     const lines = stdout.split(/\r?\n/);
     if (lines.at(-1) === "") lines.pop();
     lines.forEach((line, i) => {
-      const finding = parseFinding(cwd, line, i + 1);
+      const finding = parseFinding(cwd, line, i + 1, redactMatches);
       if (finding.ruleId !== "unused-suppression" || finding.severity !== "hint") findings.push(finding);
     });
   }

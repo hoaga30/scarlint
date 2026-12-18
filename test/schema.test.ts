@@ -18,3 +18,10 @@ test("checkRule rejects extra documents, duplicates, anchors, aliases and tags",
   assert.match(checkRule(rule.replace("rule:", "rule: &base") + "utils: { reuse: *base }\n").failures.join("\n"), /anchor.*alias/i);
   assert.match(checkRule(rule.replace("pattern: ", "pattern: !custom ")).failures.join("\n"), /tag/i);
 });
+
+test("unknown YAML keys are redacted before diagnostic serialization", () => {
+  const secret = "samplePass12345";
+  const result = checkRule(rule + "'password = \"" + secret + "\"': true\n");
+  assert.match(result.failures.join("\n"), /Unexpected top-level rule key.*REDACTED/);
+  assert.ok(!result.failures.join("\n").includes(secret));
+});
