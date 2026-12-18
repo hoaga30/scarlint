@@ -128,7 +128,8 @@ export async function scanPrepared(cwd: string, target: Target, paths: string[])
   if (!paths.length) return [];
   const args = [
     "scan", "--json=stream", "--color", "never", "--custom-languages", "ignore",
-    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : []),
+    // An all-ID filter disables ast-grep's automatic unused-suppression hints while preserving user rules with that ID.
+    ...("ruleFile" in target ? ["--rule", resolve(cwd, target.ruleFile)] : ["--filter", "(?s:.*)"]),
     ...(target.config ? ["--config", resolve(cwd, target.config)] : []),
     "--",
   ];
@@ -172,3 +173,8 @@ export const runRuleTests: RunRuleTests = async (configFile) => {
   }
   return { ok: code === 0, output };
 };
+
+export async function astGrepVersion(root: string): Promise<boolean> {
+  return (await run(root, ["--version"])).code === 0;
+}
+

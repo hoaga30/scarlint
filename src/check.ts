@@ -7,6 +7,7 @@ import { changedHunks, exportIndex, commitId, git } from "./git.js";
 import { sanitizeTerminal } from "./review.js";
 import { atomicWrite, missing, object, recordHits, scanConfig } from "./store.js";
 import { ScarlintError, type Finding } from "./types.js";
+import { suppressions } from "./suppression.js";
 import { touches } from "./verify.js";
 
 export function inside(root: string, file: string): string | undefined {
@@ -76,7 +77,7 @@ async function changedFindings(root: string, revisions?: [string, string]): Prom
     }
     if (!paths.length) return [];
     const config = await copyScanConfig(root, tree);
-    return (await scan(tree, { config }, paths))
+    return [...await scan(tree, { config }, paths), ...await suppressions(tree, paths)]
       .filter((finding) => touches(finding, hunks.get(finding.file) ?? [], "new"));
   } finally {
     await rm(temp, { recursive: true, force: true });

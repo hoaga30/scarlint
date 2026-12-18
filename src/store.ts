@@ -138,7 +138,7 @@ export const ensureLayout: EnsureLayout = async (root) => {
 const idPattern = /^[a-z][a-z0-9-]*$/;
 
 export function requireId(id: string): void {
-  if (!idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
+  if (id === "scarlint-suppression" || !idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
 }
 
 export async function ruleFiles(root: string): Promise<string[]> {
@@ -229,6 +229,7 @@ export const listRules: ListRules = async (root) => {
       if (doc.errors.length) continue;
       const rule = object(doc.toJS());
       if (typeof rule?.id !== "string") continue;
+      if (rule.id === "scarlint-suppression") requireId(rule.id);
       const metadata = object(object(rule.metadata)?.scarlint);
       rules.push({
         id: rule.id, file, language: stringOrNull(rule.language) ?? "",
@@ -243,6 +244,7 @@ export const listRules: ListRules = async (root) => {
 };
 
 export const recordHits: RecordHits = async (root, findings) => {
+  findings = findings.filter(finding => finding.ruleId !== "scarlint-suppression");
   if (!findings.length) return;
   try {
     const file = await safePath(root, ".scarlint/state.json");

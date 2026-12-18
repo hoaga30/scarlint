@@ -45,6 +45,8 @@ To try an unreleased version, in a clone of scarlint run `npm ci`, `npm run buil
 
 By default, `learn` uses the working tree diff against `HEAD` if the working tree is dirty, or the `HEAD` commit otherwise. It prints the source it chose. It skips new files with no earlier version. Use `--no-diff` with a description to learn from examples alone.
 
+Run `npx scarlint doctor` to check that your project is protected.
+
 ## Starter rules
 
 scarlint ships starter rules for TypeScript, JavaScript, and Python. `npx scarlint add` prints each rule's ID, group, and message. `npx scarlint add <id>` verifies and saves the rule regardless of how many matches already exist. `npx scarlint add --all` selects rules for languages in tracked and non-ignored untracked files and skips rules with more than 10 existing matches. The skip message gives the command to add the rule anyway. The command uses no AI CLI and skips rules already installed. It verifies up to four rules at a time, then saves them in catalog order. It prints one line per installed rule, includes the existing match count when it is positive, and ends by naming `.scarlint/rules`. Existing matches on unchanged tracked lines are ignored by staged checks and hooks. Full checks can fail on existing matches. The generated CI workflow uses `check --since` to check added lines since the merge base with the base revision, with a full check on new branches.
@@ -72,6 +74,7 @@ The AI can revise a failed candidate using the check failures, up to three total
 | `accept [id]` | List pending candidates, or recheck a candidate’s examples and current repository matches, then save it. Accepting a rule also accepts the existing matches it showed; they do not block commits until someone changes those lines. |
 | `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
 | `hook claude` or `hook codex` | Read the agent’s edit event from standard input and report matches on changed lines, or anywhere in a new untracked file. The agent receives findings on standard error. |
+| `doctor` | Check Git, ast-grep, rules, rule tests, hooks, and a sample violation. |
 | `--help`, `<command> --help`, `--version` | Show usage, command help, or version. `-h` also shows help. |
 
 Some shells replace exit codes: `powershell -Command` turns every failure into `1`.
@@ -84,6 +87,10 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `3` | Candidate saved for later review. |
 | `4` | The mistake cannot be expressed as a rule. |
 | `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify the candidate, or `add` could not verify a starter rule. |
+
+## Suppressing a rule
+
+Use `// ast-grep-ignore: rule-id -- reason` to suppress a specific rule. A comment without a rule ID is an error on added lines. A comment with an ID produces a warning in commits and CI and a report to the agent in edit hooks. A full check does not report suppression comments. `git commit --no-verify` and edits made through a shell are not prevented.
 
 ## Limits
 

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ensureLayout, listRules, recordHits, saveRule, scanConfig } from "../src/store.js";
 import type { AcceptedCandidate } from "../src/types.js";
 
@@ -29,6 +31,38 @@ test("saves unique document and test IDs and recovers corrupt hit state", async 
   await writeFile(join(root, ".scarlint/state.json"), "{");
   await recordHits(root, [{ ruleId: "no-bad", file: "a.ts", line: 1, column: 1, endLine: 1, severity: "error", message: "", text: "" }]);
   assert.equal((await listRules(root)).find(({ id }) => id === "no-bad")?.hits, 1);
+});
+
+test("staged suppressions leave the hit counts shown by list unchanged", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint suppression hits "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const cli = (...args: string[]) => spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+  ], { cwd: root, encoding: "utf8" });
+
+  git("init");
+  await ensureLayout(root);
+  await writeFile(join(root, ".scarlint/rules/no-bad.yml"),
+    "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n");
+  const source = join(root, "sample.ts");
+  await writeFile(source, "bad();\n");
+  git("add", "--", "sample.ts");
+  const violation = cli("check", "--staged");
+  assert.equal(violation.status, 1, violation.stderr);
+  assert.match(violation.stdout, /error  no-bad/);
+  const before = cli("list");
+  assert.equal(before.status, 0, before.stderr);
+  assert.match(before.stdout, /^no-bad  TypeScript  error +1$/m);
+
+  await writeFile(source, "// ast-grep-ignore: no-bad\nbad();\n");
+  git("add", "--", "sample.ts");
+  const suppression = cli("check", "--staged");
+  assert.equal(suppression.status, 0, suppression.stderr || suppression.stdout);
+  assert.match(suppression.stdout, /warning  scarlint-suppression/);
+  const after = cli("list");
+  assert.equal(after.status, 0, after.stderr);
+  assert.equal(after.stdout, before.stdout);
 });
 
 test("layout rejects a .scarlint junction outside the repo", async (t) => {

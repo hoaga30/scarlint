@@ -43,6 +43,8 @@ Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người 
 
 Theo mặc định, `learn` lấy phần thay đổi trong thư mục làm việc so với `HEAD` nếu có thay đổi. Nếu thư mục làm việc sạch, lệnh dùng commit `HEAD`. Lệnh in ra nguồn đã chọn và bỏ qua tệp mới chưa có phiên bản trước đó. Dùng `--no-diff` kèm mô tả nếu muốn kiểm chứng quy tắc chỉ bằng ví dụ.
 
+Chạy `npx scarlint doctor` để kiểm tra dự án đã được bảo vệ.
+
 ## Quy tắc có sẵn
 
 scarlint có sẵn quy tắc cho TypeScript, JavaScript và Python. `npx scarlint add` in mã, nhóm và thông báo của từng quy tắc. `npx scarlint add <id>` kiểm chứng và lưu quy tắc bất kể số chỗ đã khớp. `npx scarlint add --all` chọn quy tắc theo ngôn ngữ trong các tệp Git đang theo dõi và các tệp chưa được theo dõi mà Git không bỏ qua. Lệnh bỏ qua quy tắc có hơn 10 chỗ đã khớp. Thông báo bỏ qua ghi lệnh để vẫn cài quy tắc đó. Lệnh này không gọi công cụ AI và bỏ qua quy tắc đã cài. Lệnh kiểm chứng song song tối đa bốn quy tắc rồi lưu theo thứ tự trong danh mục. Lệnh in một dòng cho mỗi quy tắc đã cài, kèm số chỗ đã khớp nếu lớn hơn 0, và kết thúc bằng dòng ghi thư mục `.scarlint/rules`. Kiểm tra phần chuẩn bị commit và các hook bỏ qua chỗ đã khớp trên những dòng Git đang theo dõi mà không có thay đổi. Kiểm tra toàn bộ có thể thất bại vì các chỗ đã khớp. Workflow CI được tạo dùng `check --since` để kiểm tra các dòng thêm từ commit chung với phiên bản gốc, và kiểm tra toàn bộ khi tạo nhánh mới.
@@ -70,6 +72,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | `accept [id]` | Liệt kê đề xuất đang chờ hoặc kiểm tra lại ví dụ, quét dự án hiện tại rồi lưu một đề xuất. Khi chấp nhận quy tắc, bạn cũng chấp nhận các chỗ khớp đã có; chúng không chặn commit cho đến khi có người sửa những dòng đó. |
 | `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
 | `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
+| `doctor` | Kiểm tra Git, ast-grep, quy tắc, bài kiểm tra, hook và một ví dụ vi phạm. |
 | `--help`, `<command> --help`, `--version` | Xem cách dùng, trợ giúp cho từng lệnh hoặc phiên bản. `-h` cũng mở trợ giúp. |
 
 Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổi mọi lỗi thành `1`.
@@ -82,6 +85,10 @@ Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổ
 | `3` | Đã lưu đề xuất để xem lại sau. |
 | `4` | Không thể diễn đạt lỗi bằng quy tắc. |
 | `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, `accept` không kiểm chứng lại được đề xuất, hoặc `add` không kiểm chứng được quy tắc có sẵn. |
+
+## Bỏ qua một quy tắc
+
+Dùng `// ast-grep-ignore: rule-id -- reason` để bỏ qua một quy tắc cụ thể. Chú thích thiếu mã quy tắc là lỗi trên các dòng được thêm. Chú thích có mã quy tắc tạo cảnh báo khi commit và trong CI, đồng thời báo cho trợ lý qua hook chỉnh sửa. Kiểm tra toàn bộ không báo các chú thích này. scarlint không ngăn được `git commit --no-verify` hay các chỉnh sửa thực hiện qua shell.
 
 ## Giới hạn
 

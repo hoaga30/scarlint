@@ -9,6 +9,9 @@
 - Speed up staged checks by processing files in parallel and skipping unsupported files.
 - Improve `learn` so it rejects rules that only guard the line just fixed and suggests unit tests for those mistakes.
 
+- Report suppression comments on added lines in commit and CI checks and in agent edit hooks.
+- Add `doctor` to diagnose project protection and verify a sample violation.
+
 ## 0.1.0 (2026-12-18)
 
 - Initial npm release. Learn verified ast-grep rules from fixes using Claude Code, Codex, Grok or a custom AI command.

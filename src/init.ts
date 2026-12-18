@@ -48,7 +48,7 @@ async function createOnce(file: string, data: string, mode?: number): Promise<bo
 }
 
 /** Like realpath, but also works when the last folders do not exist yet. */
-async function real(path: string): Promise<string> {
+export async function real(path: string): Promise<string> {
   try {
     return await realpath(path);
   } catch (error) {
@@ -58,7 +58,7 @@ async function real(path: string): Promise<string> {
 }
 
 /** `ours` is false when core.hooksPath points at a folder shared with other repos. */
-async function preCommitPath(root: string): Promise<{ file: string; ours: boolean }> {
+export async function preCommitPath(root: string): Promise<{ file: string; ours: boolean }> {
   const gitPath = async (...args: string[]) =>
     resolve(root, (await git(root, ["rev-parse", ...args])).replace(/\r?\n$/, ""));
   const hooks = await real(await gitPath("--git-path", "hooks"));

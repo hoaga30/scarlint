@@ -2,6 +2,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { doctor } from "./doctor.js";
 import { addRules } from "./add.js";
 import { runRuleTests } from "./astgrep.js";
 import { check, formatFinding, inside } from "./check.js";
@@ -31,6 +32,7 @@ const commands = {
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
   check: { syntax: "check [paths... | --staged | --since <rev>] [--json]", example: "check --staged", options: { staged: bool, since: str, json: bool } },
+  doctor: { syntax: "doctor", example: "doctor", options: {} },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
   accept: { syntax: "accept [id]", example: "accept no-unsafe-calls", options: {} },
@@ -157,6 +159,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
       if (staged && errors) console.error(`scarlint blocked this commit: ${errors} error${errors === 1 ? "" : "s"} on staged lines.\nFix the lines, git add the files again, then commit.`);
       return errors ? 1 : 0;
     }
+    case "doctor": return doctor(cwd);
     case "test": {
       const repo = await root();
       const result = await runRuleTests(await scanConfig(repo));
@@ -209,3 +212,4 @@ try {
   }
   process.exitCode = error instanceof ScarlintError ? error.exitCode : 1;
 }
+

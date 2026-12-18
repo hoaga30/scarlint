@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Finding } from "../src/types.js";
 
 test("staged check uses the index in an unborn repo and filters partially staged lines", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "scarlint staged "));
@@ -123,4 +124,34 @@ test("both gates check a pure rename into TypeScript and changes marked -diff", 
     assert.equal(hook.status, 2, hook.stderr);
     assert.match(hook.stderr, /no-bad/);
   }
+});
+
+test("list and check accept mixed-case and namespaced rule IDs on disk", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint existing ids "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  const cli = (...args: string[]) => spawnSync(process.execPath, [
+    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
+  ], { cwd: root, encoding: "utf8" });
+
+  git("init");
+  const initialized = cli("init", "--no-pre-commit");
+  assert.equal(initialized.status, 0, initialized.stderr);
+  for (const { file, id, pattern } of [
+    { file: "mixed-case.yml", id: "NoFoo", pattern: "foo()" },
+    { file: "namespaced.yml", id: "team/no-foo", pattern: "team.foo()" },
+  ]) {
+    await writeFile(join(root, ".scarlint/rules", file),
+      `id: ${id}\nlanguage: TypeScript\nseverity: error\nmessage: Avoid ${pattern}\nrule: {pattern: '${pattern}'}\n`);
+  }
+  await writeFile(join(root, "sample.ts"), "foo();\nteam.foo();\n");
+  const list = cli("list");
+  assert.equal(list.status, 0, list.stderr);
+  assert.match(list.stdout, /^NoFoo  TypeScript  error /m);
+  assert.match(list.stdout, /^team\/no-foo  TypeScript  error /m);
+
+  const result = cli("check", "--json", "--", "sample.ts");
+  assert.equal(result.status, 1, result.stderr);
+  const findings: Finding[] = JSON.parse(result.stdout);
+  assert.deepEqual(findings.map(({ ruleId, line }) => [ruleId, line]).sort(), [["NoFoo", 1], ["team/no-foo", 2]]);
 });
