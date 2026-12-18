@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { collectChange } from "../src/git.js";
+import type { Candidate, VerifyOptions } from "../src/types.js";
+import { touches, verify } from "../src/verify.js";
+
+const candidate: Candidate = {
+  ruleYaml: "id: no-legacy\nlanguage: TypeScript\nseverity: warning\nmessage: Avoid the legacy call.\nrule:\n  pattern: legacy($ARG)\n",
+  examples: { valid: ["modern(1);", "safe(2);"], invalid: ["legacy(1);", "legacy(2);"] },
+};
+
+async function repository(t: TestContext, files: Record<string, string>) {
+  const root = await mkdtemp(join(tmpdir(), "scarlint verify "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const run = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  run("init", "-q");
+  run("config", "--local", "user.name", "Scarlint Test");
+  run("config", "--local", "user.email", "test@example.invalid");
+  run("config", "--local", "core.autocrlf", "false");
+  for (const [path, content] of Object.entries(files)) {
+    const file = join(root, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
+  run("add", "-A");
+  run("commit", "-qm", "Baseline");
+  return { root, candidate, source: "description", created: "2026-12-18" } satisfies VerifyOptions;
+}
+
+test("verify rejects memorized examples even when the rule passes them", async (t) => {
+  const opts = await repository(t, { "one.ts": "legacy(1);", "two.ts": "legacy(2);" });
+  await writeFile(join(opts.root, "one.ts"), "modern(1);");
+  await writeFile(join(opts.root, "two.ts"), "modern(2);");
+  const change = await collectChange(opts.root, { kind: "worktree" });
+  const result = await verify({ ...opts, change });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.match(result.failures.join("\n"), /invalid example.*removed/i);
+});
+
+test("verify reports too-broad rules and keeps up to ten samples", async (t) => {
+  const opts = await repository(t, { "café code.ts": "legacy(1);\n".repeat(11) });
+  const result = await verify(opts);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.match(result.failures.join("\n"), /11 existing/);
+    assert.equal(result.failures.join("\n").match(/café code\.ts:\d+/g)?.length, 10);
+  }
+});
+
+test("verify accepts pure insertions only if the old finding vanishes", async (t) => {
+  const opts = await repository(t, { "- café.ts": "legacy(1);\r\n" });
+  const ruleYaml = candidate.ruleYaml.replace(
+    "pattern: legacy($ARG)", "pattern: legacy($ARG)\n  not:\n    inside:\n      kind: if_statement\n      stopBy: end",
+  );
+  const guarded = { ...candidate, ruleYaml, examples: { ...candidate.examples, valid: ["if (ok) {\nlegacy(1);\n}", "modern(2);"] } };
+  await writeFile(join(opts.root, "- café.ts"), "if (ok) {\r\nlegacy(1);\r\n}\r\n");
+  const change = await collectChange(opts.root, { kind: "worktree" });
+  assert.ok(change.files[0]?.hunks.every((hunk) => hunk.old.count === 0));
+  assert.equal((await verify({ ...opts, candidate: guarded, change })).ok, true);
+  const unchanged = await verify({ ...opts, change });
+  assert.equal(unchanged.ok, false);
+  if (!unchanged.ok) assert.match(unchanged.failures.join("\n"), /before.*after|vanish/i);
+  assert.equal(touches({ line: 1, endLine: 1 }, [{ old: { start: 0, count: 0 }, new: { start: 1, count: 1 } }], "old"), true);
+  assert.equal(touches({ line: 1, endLine: 1 }, [{ old: { start: 1, count: 1 }, new: { start: 0, count: 0 } }], "new"), false);
+});
+
+test("verify adds tracked JS-family variants and lists existing findings", async (t) => {
+  const opts = await repository(t, { "live.tsx": "legacy(1);", "live.js": "legacy(2);" });
+  const result = await verify(opts);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) {
+    assert.deepEqual(result.accepted.documents.map(({ id }) => id), ["no-legacy", "no-legacy-tsx", "no-legacy-js"]);
+    assert.equal(result.accepted.filesScanned, 2);
+    assert.deepEqual(result.accepted.existing.map(({ file }) => file).sort(), ["live.js", "live.tsx"]);
+    assert.match(result.accepted.documents[0]?.yaml ?? "", /verified: examples/);
+  }
+});
+
+test("verify respects relative files globs in snapshots and keeps diverging worktree hits visible", async (t) => {
+  const opts = await repository(t, { "src/a.ts": "legacy(1);", "outside.ts": "legacy(2);" });
+  await writeFile(join(opts.root, "src", "a.ts"), "modern(1);");
+  execFileSync("git", ["add", "--", "src/a.ts"], { cwd: opts.root });
+  const change = await collectChange(opts.root, { kind: "staged" });
+  await writeFile(join(opts.root, "src", "a.ts"), "legacy(3);");
+  const scoped = { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['src/**']\n" };
+  const result = await verify({ ...opts, candidate: scoped, change, source: change.source });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) assert.deepEqual(result.accepted.existing.map(({ file, line }) => [file, line]), [["src/a.ts", 1]]);
+});
+
+test("verify drops a variant that fails the primary examples with a note", async (t) => {
+  const opts = await repository(t, { "live.tsx": "modern(1);", "live.js": "modern(2);" });
+  const typed = {
+    ruleYaml: candidate.ruleYaml.replace("pattern: legacy($ARG)", "kind: interface_declaration"),
+    examples: { valid: ["const a = 1;", "const b = 2;"], invalid: ["interface X {}", "interface Y { x: number; }"] },
+  };
+  const result = await verify({ ...opts, candidate: typed });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) {
+    assert.deepEqual(result.accepted.documents.map(({ id }) => id), ["no-legacy", "no-legacy-tsx"]);
+    assert.match(result.accepted.notes.join("\n"), /no-legacy-js.*JavaScript/);
+  }
+});
+
+test("verify rejects traversal and cleans temporary directories even on failure", async (t) => {
+  const opts = await repository(t, { "source.ts": "legacy(1);" });
+  await writeFile(join(opts.root, "source.ts"), "modern(1);");
+  const change = await collectChange(opts.root, { kind: "worktree" });
+  const file = change.files[0]!;
+  const scratch = join(opts.root, "temp");
+  await mkdir(scratch);
+  const key = process.platform === "win32" ? "TEMP" : "TMPDIR";
+  const previous = process.env[key];
+  process.env[key] = scratch;
+  try {
+    const result = await verify({ ...opts, change: { ...change, files: [{ ...file, oldPath: "../escape.ts" }] } });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.match(result.failures.join("\n"), /\.\.\/escape\.ts/);
+    const badExamples = { ...candidate, examples: { ...candidate.examples, valid: ["legacy(3);", "safe(4);"] } };
+    const failed = await verify({ ...opts, candidate: badExamples, change });
+    assert.equal(failed.ok, false);
+    if (!failed.ok) assert.match(failed.failures.join("\n"), /valid example 1.*line 1.*expected no finding/i);
+    assert.deepEqual(await readdir(scratch), []);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+});

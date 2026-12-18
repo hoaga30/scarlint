@@ -1,0 +1,312 @@
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, win32 } from "node:path";
+import { stringify } from "yaml";
+import { languageOf, runRuleTests, scan } from "./astgrep.js";
+import { git, trackedFiles } from "./git.js";
+import { hasSecret } from "./redact.js";
+import { checkRule } from "./schema.js";
+import { ScarlintError, type ChangedFile, type Examples, type Finding, type Hunk, type Language, type RuleDocument, type Touches, type Verify } from "./types.js";
+
+export const touches: Touches = (finding, hunks, side) => hunks.some((hunk) => {
+  const range = hunk[side];
+  if (!range.count) {
+    return side === "old" && hunk.new.count > 0 &&
+      finding.endLine >= Math.max(1, range.start) && finding.line <= range.start + 1;
+  }
+  return finding.endLine >= range.start && finding.line < range.start + range.count;
+});
+
+function safePath(path: string): boolean {
+  if (!path || path.includes("\0") || isAbsolute(path) || win32.parse(path).root) return false;
+  if (path.split(/[\\/]/).some((part) => part === ".." || part === "." || !part)) return false;
+  return process.platform !== "win32" || path.split(/[\\/]/).every((part) =>
+    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part));
+}
+
+const collapse = (text: string) => text.trim().replace(/\s+/g, " ");
+const exampleKinds = ["valid", "invalid"] as const;
+
+function hasDecodedSecret(value: unknown): boolean {
+  if (typeof value === "string") return hasSecret(value);
+  return Boolean(value && typeof value === "object" && Object.values(value).some(hasDecodedSecret));
+}
+
+function removedGroups(diff: string): Set<string> {
+  const groups = new Set<string>();
+  let inHunk = false;
+  let lines: string[] = [];
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    if (line.startsWith("@@ ")) inHunk = true;
+    if (inHunk && line.startsWith("-")) {
+      lines.push(line.slice(1));
+    } else if (lines.length && line !== "\\ No newline at end of file") {
+      groups.add(collapse(lines.join("\n")));
+      lines = [];
+    }
+  }
+  if (lines.length) groups.add(collapse(lines.join("\n")));
+  return groups;
+}
+
+function checkExamples(examples: Examples, diff: string | undefined, failures: string[]): boolean {
+  let runnable = true;
+  const seen = new Map<string, string>();
+  for (const kind of exampleKinds) {
+    if (!Array.isArray(examples?.[kind])) {
+      failures.push(`Provide at least 2 ${kind} examples as strings.`);
+      runnable = false;
+      continue;
+    }
+    if (examples[kind].length < 2) failures.push(`Provide at least 2 ${kind} examples; received ${examples[kind].length}.`);
+    for (const [i, text] of examples[kind].entries()) {
+      const label = `${kind} example ${i + 1}`;
+      if (typeof text !== "string") {
+        failures.push(`${label} must be a string.`);
+        runnable = false;
+        continue;
+      }
+      if (text.length > 2000) failures.push(`${label} is ${text.length} characters; expected at most 2000.`);
+      if (hasSecret(text)) {
+        failures.push(`${label} contains a likely secret; replace it with a placeholder.`);
+        runnable = false;
+      }
+      const original = seen.get(text);
+      if (original) failures.push(`${label} duplicates ${original}; provide a distinct example.`);
+      else seen.set(text, label);
+    }
+  }
+  if (diff !== undefined && Array.isArray(examples?.invalid)) {
+    const groups = removedGroups(diff);
+    if (!examples.invalid.some((text) => typeof text === "string" && !groups.has(collapse(text)))) {
+      failures.push("At least one invalid example must differ from every removed line group after whitespace is collapsed.");
+    }
+  }
+  return runnable;
+}
+
+const dialects = [
+  { language: "TypeScript", suffix: "ts" },
+  { language: "Tsx", suffix: "tsx" },
+  { language: "JavaScript", suffix: "js" },
+] as const;
+
+function testFailure(error: unknown): string {
+  if (error instanceof ScarlintError && error.hint) {
+    return `${error.message}\n${error.hint}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function testDocument(work: string, document: RuleDocument, examples: Examples): Promise<string[]> {
+  const { id, language, yaml } = document;
+  const root = join(work, id);
+  await mkdir(join(root, "rules"), { recursive: true });
+  await mkdir(join(root, "cases"));
+  await writeFile(join(root, "rules", `${id}.yml`), yaml);
+  await writeFile(join(root, "cases", `${id}-test.yml`), stringify({ id, ...examples }));
+  const config = join(root, "sgconfig.yml");
+  await writeFile(config, "ruleDirs: [rules]\ntestConfigs: [{testDir: cases}]\n");
+  const tests = await runRuleTests(config);
+  if (tests.ok) return [];
+
+  const parsed = checkRule(yaml).rule;
+  if (!parsed) return [tests.output || "ast-grep reported a failing example."];
+  delete parsed.files;
+  delete parsed.ignores;
+  const ruleFile = join(root, "diagnostic-rule.yml");
+  await writeFile(ruleFile, stringify(parsed));
+  const suffix = dialects.find((dialect) => dialect.language === language)?.suffix ?? "py";
+  const failures: string[] = [];
+  for (const kind of exampleKinds) {
+    const paths = examples[kind].map((_text, i) => `${kind}-${i + 1}.${suffix}`);
+    await Promise.all(paths.map((path, i) => writeFile(join(root, path), examples[kind][i]!)));
+    const findings = await scan(root, { ruleFile }, paths);
+    for (const [i, path] of paths.entries()) {
+      const found = findings.find((finding) => finding.file === path);
+      const label = `${kind} example ${i + 1}`;
+      if (kind === "valid" && found) {
+        failures.push(`${label}, line ${found.line}: expected no finding, but ${id} matched ${JSON.stringify(found.text)}.`);
+      }
+      if (kind === "invalid" && !found) {
+        failures.push(`${label}, starting at line 1: expected a ${id} finding, but found none.`);
+      }
+    }
+  }
+  return failures.length ? failures : [tests.output || "ast-grep reported a failing example."];
+}
+
+async function scanDocuments(root: string, docs: RuleDocument[], paths: string[], rules: string): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  for (const doc of docs) {
+    const matches = await scan(root, { ruleFile: join(rules, `${doc.id}.yml`) }, paths.filter((path) => languageOf(path) === doc.language));
+    for (const match of matches) findings.push(match);
+  }
+  return findings;
+}
+
+async function writeSide(root: string, files: ChangedFile[], side: "before" | "after"): Promise<string[]> {
+  await mkdir(root);
+  const paths = [];
+  for (const file of files) {
+    const path = side === "before" ? file.oldPath : file.path;
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, file[side], { flag: "wx" });
+    paths.push(path);
+  }
+  return paths;
+}
+
+async function checkDiff(work: string, docs: RuleDocument[], files: ChangedFile[], rules: string, failures: string[]) {
+  const beforeRoot = join(work, "before");
+  const afterRoot = join(work, "after");
+  const beforePaths = await writeSide(beforeRoot, files, "before");
+  const afterPaths = await writeSide(afterRoot, files, "after");
+  const before = await scanDocuments(beforeRoot, docs, beforePaths, rules);
+  const after = await scanDocuments(afterRoot, docs, afterPaths, rules);
+  let foundBefore = false;
+  const insertionMatches: string[] = [];
+  for (const file of files) {
+    const afterMatches = after.filter((finding) => finding.file === file.path);
+    for (const finding of before.filter((match) => match.file === file.oldPath)) {
+      if (touches(finding, file.hunks.filter((hunk) => hunk.old.count > 0), "old")) {
+        foundBefore = true;
+      } else if (touches(finding, file.hunks, "old")) {
+        const remaining = afterMatches.find((match) => match.text === finding.text);
+        if (remaining) {
+          insertionMatches.push(`${file.oldPath}:${finding.line} before the insertion still matches at ${file.path}:${remaining.line} after it; expected the match to vanish.`);
+        } else {
+          foundBefore = true;
+        }
+      }
+    }
+    for (const finding of afterMatches) {
+      if (touches(finding, file.hunks, "new")) {
+        failures.push(`${file.path}:${finding.line} after the change: expected no finding on changed lines, but ${finding.ruleId} matched.`);
+      }
+    }
+  }
+  if (!foundBefore) {
+    const ranges = files.flatMap((file) => file.hunks.map(({ old }) => {
+      const start = old.count ? old.start : Math.max(1, old.start);
+      const end = old.count ? old.start + old.count - 1 : old.start + 1;
+      return `${file.oldPath}:${start}${end > start ? `-${end}` : ""}`;
+    }));
+    failures.push(`Expected at least one before finding touching a changed old range${ranges.length ? ` (${ranges.join(", ")})` : ""}.`);
+    failures.push(...insertionMatches);
+  }
+}
+
+async function liveFiles(root: string, paths: string[]): Promise<string[]> {
+  const canonicalRoot = await realpath(root);
+  const files = [];
+  for (const path of paths) {
+    if (!safePath(path) || !languageOf(path)) continue;
+    const target = join(root, path);
+    try {
+      if (!(await lstat(target)).isFile()) continue;
+      const local = relative(canonicalRoot, await realpath(target));
+      if (safePath(local)) files.push(path);
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+  }
+  return files;
+}
+
+export const verify: Verify = async ({ root, candidate, change, source, created }) => {
+  const { rule, failures } = checkRule(candidate.ruleYaml);
+  const secretRule = hasSecret(candidate.ruleYaml) || hasDecodedSecret(rule);
+  if (secretRule) failures.push("Rule YAML contains a likely secret; replace it with a placeholder.");
+  const runnable = checkExamples(candidate.examples, change?.diff, failures);
+  const unsafe = new Set(change?.files.flatMap(({ path, oldPath }) => [path, oldPath]).filter((path) => !safePath(path)));
+  for (const path of unsafe) failures.push(`Unsafe change path ${JSON.stringify(path)}; expected a relative path without traversal.`);
+  if (!rule || secretRule) return { ok: false, failures };
+
+  const started = Date.now();
+  const work = await mkdtemp(join(tmpdir(), "scarlint-verify-"));
+  const documents: RuleDocument[] = [];
+  const notes: string[] = [];
+  let existing: Finding[] = [];
+  let filesScanned = 0;
+  try {
+    const rules = join(work, "rules");
+    await mkdir(rules);
+    const tracked = await trackedFiles(root);
+    const languages = new Set<Language | null>(tracked.map(languageOf));
+    const variants: { id: string; language: Language }[] = [{ id: rule.id, language: rule.language }];
+    if (rule.language !== "Python") {
+      for (const { language, suffix } of dialects) {
+        if (language !== rule.language && languages.has(language)) variants.push({ id: `${rule.id}-${suffix}`, language });
+      }
+    }
+    const currentMetadata = rule.metadata;
+    const metadata = {
+      ...(currentMetadata && typeof currentMetadata === "object" && !Array.isArray(currentMetadata) ? currentMetadata : {}),
+      scarlint: { created, source, verified: change ? "diff" : "examples" },
+    };
+    for (const variant of variants) {
+      const doc = { ...variant, yaml: stringify({ ...rule, ...variant, metadata }) };
+      let testErrors: string[] = [];
+      if (runnable) {
+        try {
+          testErrors = await testDocument(join(work, "tests"), doc, candidate.examples);
+        } catch (error) {
+          testErrors = [testFailure(error)];
+        }
+      }
+      if (testErrors.length) {
+        const details = testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`);
+        if (doc.id !== rule.id) {
+          notes.push(`Dropped ${details.join("\n")}`);
+          continue;
+        }
+        failures.push(...details);
+      }
+      await writeFile(join(rules, `${doc.id}.yml`), doc.yaml);
+      documents.push(doc);
+    }
+    if (change && !unsafe.size) {
+      try {
+        await checkDiff(work, documents, change.files, rules, failures);
+      } catch (error) {
+        failures.push(`Could not verify the diff: ${testFailure(error)}`);
+      }
+    }
+    try {
+      const untracked = (await git(root, ["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").slice(0, -1);
+      const scannedLanguages = new Set(documents.map(({ language }) => language));
+      const paths = (await liveFiles(root, [...new Set([...tracked, ...untracked])]))
+        .filter((path) => scannedLanguages.has(languageOf(path)!));
+      filesScanned = paths.length;
+      const hunks = new Map<string, Hunk[]>();
+      const scannedPaths = new Set(paths);
+      for (const file of change?.files ?? []) {
+        if (!scannedPaths.has(file.path)) continue;
+        const live = await readFile(join(root, file.path), "utf8");
+        if (live.replace(/\r\n/g, "\n") === file.after.replace(/\r\n/g, "\n")) hunks.set(file.path, file.hunks);
+      }
+      existing = (await scanDocuments(root, documents, paths, rules)).filter((finding) =>
+        !touches(finding, hunks.get(finding.file) ?? [], "new"),
+      ).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column);
+      if (existing.length > 10) {
+        const samples = existing.slice(0, 10).map((finding) => `${finding.file}:${finding.line}:${finding.column}`);
+        failures.push(`Rule is too broad: ${existing.length} existing findings outside changed lines; expected at most 10. Samples: ${samples.join(", ")}.`);
+      }
+    } catch (error) {
+      failures.push(`Could not scan the worktree: ${testFailure(error)}`);
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+  if (failures.length) return { ok: false, failures };
+  return {
+    ok: true,
+    accepted: {
+      id: rule.id, message: rule.message, severity: rule.severity, documents, examples: candidate.examples,
+      existing, filesScanned, scanMs: Date.now() - started, notes,
+    },
+  };
+};
