@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { doctor } from "./doctor.js";
 import { addRules } from "./add.js";
 import { runRuleTests } from "./astgrep.js";
-import { check, formatFinding, inside } from "./check.js";
+import { check, formatFinding, inside, isRuleChangeFinding } from "./check.js";
 import { repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { init } from "./init.js";
@@ -33,7 +33,7 @@ const commands = {
     syntax: "init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]", example: "init",
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
-  check: { syntax: "check [paths... | --staged | --since <rev>] [--json]", example: "check --staged", options: { staged: bool, since: str, json: bool } },
+  check: { syntax: "check [paths... | --staged | --since <rev>] [--json] [--protect-rules]", example: "check --staged", options: { staged: bool, since: str, json: bool, "protect-rules": bool } },
   doctor: { syntax: "doctor", example: "doctor", options: {} },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
@@ -155,6 +155,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     case "check": {
       const staged = flag("staged");
       const since = gets("since");
+      if (flag("protect-rules") && !staged && since === undefined) usage("--protect-rules requires --staged or --since.");
       if (since !== undefined && (!since || staged || positionals.length)) usage("--since requires a revision and cannot be combined with --staged or paths.");
       if (staged && positionals.length) usage("--staged cannot be combined with paths.");
       const repo = await root();
@@ -164,13 +165,24 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
         if (relative === undefined) usage("Check paths must be inside the repository.");
         return relative;
       }));
-      const findings = await check(repo, paths, staged, since);
+      const findings = await check(repo, paths, staged, since, flag("protect-rules"));
       if (flag("json")) console.log(JSON.stringify(findings).replace(/[\u007f-\u009f]/g,
         (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`));
       else for (const finding of findings) console.log(formatFinding(finding));
-      const errors = findings.filter((finding) => finding.severity === "error").length;
-      if (staged && errors) console.error(`scarlint blocked this commit: ${errors} error${errors === 1 ? "" : "s"} on staged lines.\nFix the lines, git add the files again, then commit.`);
-      return errors ? 1 : 0;
+      const errors = findings.filter((finding) => finding.severity === "error");
+      const ruleErrors = errors.filter(isRuleChangeFinding).length;
+      const lineErrors = errors.length - ruleErrors;
+      if (staged && errors.length) {
+        const counts = [];
+        if (lineErrors) counts.push(`${lineErrors} error${lineErrors === 1 ? "" : "s"} on staged lines`);
+        if (ruleErrors) counts.push(`${ruleErrors} error${ruleErrors === 1 ? "" : "s"} from rule changes`);
+        console.error(`scarlint blocked this commit: ${counts.join(" and ")}.`);
+        if (lineErrors) console.error("Fix the lines, git add the files again, then commit.");
+      }
+      if (ruleErrors || (staged && errors.length && findings.some(isRuleChangeFinding))) {
+        console.error("Rules were removed or changed. Restore them, or ask a person to approve the change.");
+      }
+      return errors.length ? 1 : 0;
     }
     case "doctor": return doctor(cwd);
     case "test": {

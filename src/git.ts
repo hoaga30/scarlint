@@ -60,6 +60,14 @@ export const git: Git = (root, args, input) => runGit(root, args, input, async (
   return output;
 });
 
+export async function gitBlob(root: string, spec: string): Promise<string> {
+  return runGit(root, ["cat-file", "blob", spec], undefined, async stdout => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of stdout) chunks.push(chunk);
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+  });
+}
+
 export function decodeGitPaths(bytes: Buffer): string {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   try {
@@ -106,7 +114,7 @@ async function noFilters(root: string): Promise<string[]> {
   return options;
 }
 
-export const exportIndex: ExportIndex = async (root, paths, dest, commit) => {
+export const exportIndex: ExportIndex = async (root, paths, dest, commit, listing) => {
   if (!paths.length) return;
   if (paths.some((path) => !path || path.includes("\0") || isAbsolute(path) ||
       (process.platform === "win32" && (win32.parse(path).root || /[\\:]/.test(path))) ||
@@ -114,7 +122,7 @@ export const exportIndex: ExportIndex = async (root, paths, dest, commit) => {
     throw new ScarlintError("Invalid index export path.");
   }
   const wanted = new Set(paths);
-  const entries = nulFields(await git(root, commit ? ["ls-tree", "-r", "-z", commit] : ["ls-files", "-s", "-z"])).flatMap((entry) => {
+  const entries = nulFields(listing ?? await git(root, commit ? ["ls-tree", "-r", "-z", commit] : ["ls-files", "-s", "-z"])).flatMap((entry) => {
     const tab = entry.indexOf("\t");
     const path = entry.slice(tab + 1);
     const match = (commit ? /^100(?:644|755) blob ([a-f0-9]+)$/ : /^100(?:644|755) ([a-f0-9]+) 0$/).exec(entry.slice(0, tab));
@@ -195,7 +203,7 @@ function filePatch(root: string, options: string[], revisions: string[], { oldPa
   return git(root, [...options, ...patchOptions, ...revisions, "--", ...(oldPath === path ? [path] : [oldPath, path])]);
 }
 
-async function headOrEmptyTree(root: string): Promise<string> {
+export async function headOrEmptyTree(root: string): Promise<string> {
   const head = withoutFinalNewline(await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => ""));
   if (head) return head;
   return withoutFinalNewline(await git(root, ["hash-object", "-t", "tree", "--stdin"], ""));
@@ -207,7 +215,7 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths, revision
   const options = [
     ...await noFilters(root), "--literal-pathspecs", ...diffOptions, ...(staged ? ["--cached"] : []),
   ];
-  const revisions = range ?? [await headOrEmptyTree(root)];
+  const revisions = range ? range.filter((rev): rev is string => rev !== undefined) : [await headOrEmptyTree(root)];
   // A pathspec containing only a rename destination hides the source from Git.
   const entries = await diffPaths(root, options, revisions);
   const wanted = paths && new Set(paths);

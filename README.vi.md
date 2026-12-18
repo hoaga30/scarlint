@@ -71,7 +71,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | `import [file...]` | Phân loại tệp hướng dẫn và tạo quy tắc đã kiểm chứng. Hỗ trợ `--agent`, `--timeout`, `--yes`, `--verbose` và `--again`. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
 | `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi và các tệp chưa được theo dõi mà Git không bỏ qua. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
-| `check [paths...] [--json]` hoặc `check --staged [--json]` hoặc `check --since <rev> [--json]` | Quét các đường dẫn đã chọn (mặc định là `.`) hoặc chỉ báo chỗ khớp trên những dòng được thêm trong phần Git chuẩn bị commit hoặc trong HEAD từ commit chung với phiên bản đã chỉ định. In cả cảnh báo. `--json` in kết quả dưới dạng mảng JSON. |
+| `check [paths...] [--json]` hoặc `check --staged [--json] [--protect-rules]` hoặc `check --since <rev> [--json] [--protect-rules]` | Quét các đường dẫn đã chọn (mặc định là `.`). Với `--staged` hoặc `--since`, kiểm tra các dòng được thêm và báo thay đổi đối với quy tắc. `--protect-rules` chuyển cảnh báo về thay đổi quy tắc thành lỗi. `--json` in kết quả dưới dạng mảng JSON. |
 | `test` | Chạy các bài kiểm tra quy tắc của ast-grep và bỏ qua bài kiểm tra so sánh với kết quả đã lưu. |
 | `list` | Hiện mã quy tắc, ngôn ngữ, mức độ, ngày tạo, nguồn và số lần quy tắc được kích hoạt qua kiểm tra staged hoặc hook trên máy này (mỗi kết quả tính một lần, không phải số chỗ khớp trong mã). |
 | `pending` | Liệt kê đề xuất đang chờ duyệt, sắp xếp theo mã. |
@@ -87,9 +87,9 @@ Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổ
 
 | Mã thoát | Ý nghĩa |
 | --- | --- |
-| `0` | Lệnh đã hoàn tất. Với `check`, không có kết quả ở mức lỗi. |
-| `1` | `check` phát hiện lỗi, bài kiểm tra quy tắc thất bại hoặc có lỗi khi chạy. Nếu lệnh kiểm tra của trợ lý gặp lỗi nội bộ hoặc lỗi đầu vào thì trợ lý vẫn có thể tiếp tục. |
-| `2` | Dùng sai lệnh hoặc lệnh kiểm tra của trợ lý tìm thấy chỗ khớp. |
+| `0` | Lệnh đã hoàn tất. Với `check`, không có kết quả ở mức lỗi. Nếu chỉ có cảnh báo, mã thoát vẫn là `0`. |
+| `1` | `check` phát hiện lỗi (kể cả lỗi liên quan đến thay đổi quy tắc khi dùng `--protect-rules`), bài kiểm tra quy tắc thất bại hoặc có lỗi khi chạy. Nếu lệnh kiểm tra của trợ lý gặp lỗi nội bộ hoặc lỗi đầu vào thì trợ lý vẫn có thể tiếp tục. |
+| `2` | Dùng sai lệnh (kể cả dùng `--protect-rules` mà thiếu `--staged` hoặc `--since`) hoặc lệnh kiểm tra của trợ lý tìm thấy chỗ khớp. |
 | `3` | Đã lưu đề xuất để xem lại sau. |
 | `4` | Không thể diễn đạt lỗi bằng quy tắc. |
 | `5` | `learn` không kiểm chứng được quy tắc sau ba lần thử, `accept` không kiểm chứng lại được một đề xuất, hoặc `add` không kiểm chứng được quy tắc có sẵn. |
@@ -101,6 +101,26 @@ Một số cửa sổ lệnh thay đổi mã thoát: `powershell -Command` đổ
 | `accept` | `0` nếu lưu hoặc liệt kê mã thành công. `1` nếu thiếu đề xuất, không đọc được đề xuất hoặc lưu thất bại. `2` nếu mã không hợp lệ. `5` nếu kiểm chứng lại thất bại. |
 | `discard` | `0` nếu loại thành công. `1` nếu thiếu đề xuất, không đọc được đề xuất hoặc không thể ghi quyết định hay xóa đề xuất. `2` nếu mã không hợp lệ hoặc không truyền mã nào. |
 | `import` | `0` nếu không đưa đề xuất mới vào hàng đợi và không có lỗi, kể cả khi chỉ in kế hoạch. `1` nếu có lỗi khi chạy trước bước tạo quy tắc. `2` nếu đầu vào không hợp lệ, kể cả khi không tìm thấy tệp hướng dẫn. `3` nếu có đề xuất được đưa vào hàng đợi và không có lỗi. `5` nếu có lỗi khi tạo quy tắc hoặc cả hai phản hồi phân loại đều không hợp lệ. |
+
+## Thay đổi quy tắc
+
+Từ phiên bản 0.5.0, `check --staged` so sánh `sgconfig.yml` và các tệp trong `ruleDirs` và `utilDirs` ở cả vùng chuẩn bị commit của Git và cây làm việc với `HEAD`. Phép so sánh này bỏ qua các tệp Git chưa theo dõi và đánh dấu những thay đổi chỉ có trong cây làm việc bằng `(not staged)`. `check --since <rev>` so sánh các đầu vào tương ứng ở `HEAD` với commit chung với `<rev>`.
+
+Phép so sánh bỏ qua thư mục quy tắc hoặc thư mục quy tắc tiện ích đã cấu hình nếu thư mục đó là liên kết tượng trưng hoặc nằm bên dưới một liên kết tượng trưng trong bất kỳ trạng thái nào được so sánh. `--protect-rules` báo lỗi ngay cả khi không có thay đổi.
+
+Cảnh báo `scarlint-rule-change` nêu các quy tắc bị xóa, bị hạ mức độ, bị thu hẹp phạm vi tệp hoặc đổi cách tìm chỗ khớp. Lệnh cũng báo khi cách hoạt động của quy tắc tiện ích thay đổi (`utility rules changed`) hoặc khi `languageGlobs`, `ruleDirs` hay `utilDirs` thay đổi (`scan settings changed`). Chỉ thêm thư mục quy tắc hoặc thư mục quy tắc tiện ích thì không có cảnh báo về thiết lập quét.
+
+Khi một trong các đầu vào này thay đổi, lệnh dùng toàn bộ quy tắc cùng cấu hình tại mốc so sánh để quét các dòng được thêm trong thay đổi. Các kết quả chỉ có ở lần quét bằng cấu hình cũ được báo ở mức cảnh báo, kèm dòng chữ `(rule as it was before this change)`. Quy tắc chỉ đổi tên không tạo thêm kết quả nếu quy tắc mang tên mới báo chỗ khớp ở cùng phạm vi.
+
+Trong CI, dùng `--protect-rules` để chuyển các cảnh báo này thành lỗi. Trong workflow GitHub Actions do scarlint tạo, giữ `fetch-depth: 0` và thay bước `check` bằng đoạn dưới đây.
+
+```yaml
+- run: npx --no-install scarlint check --since "$BASE_SHA" --protect-rules
+  env:
+    BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+```
+
+Người có quyền commit có thể bỏ qua hook của Git hoặc sửa workflow CI. Hãy bật bảo vệ nhánh và dùng `CODEOWNERS` để yêu cầu người phụ trách duyệt các thay đổi đối với `.scarlint/`, `sgconfig.yml`, các thư mục quy tắc hoặc quy tắc tiện ích khác đã cấu hình (nếu có) và tệp workflow CI (ví dụ `.github/workflows/scarlint.yml`).
 
 ## Bỏ qua một quy tắc
 

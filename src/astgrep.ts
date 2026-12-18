@@ -92,10 +92,10 @@ function parseFinding(cwd: string, line: string, number: number, redactMatch: bo
     text = typeof match.lines !== "string" || redact(match.lines).text !== match.lines
       ? "[redacted]" : redact(text).text;
   }
-  return {
+  return Object.defineProperty({
     ruleId: match.ruleId, severity: match.severity, message: match.message,
     file, line: start.line + 1, column: start.column + 1, endLine: end.line + 1, text,
-  };
+  }, "endColumn", { value: end.column + 1 });
 }
 
 export async function readScanFile(cwd: string, path: string): Promise<Buffer | undefined> {

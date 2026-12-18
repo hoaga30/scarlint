@@ -19,8 +19,10 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 
 ## Known limits, not fixed
 
-- `--staged` and `--since` use the rules in the working tree; a clean checkout, as in CI, uses the committed ones.
-- An uncommitted edit to `sgconfig.yml` or a rule file changes what the pre-commit check enforces.
+- The normal `--staged` and `--since` scans use the working tree rules. Since 0.5.0, `--staged` also compares `HEAD` with the index and the working tree for changes to `sgconfig.yml`, rule files, and utility rule files, excluding untracked files. `--since` compares the merge base with `HEAD`. When those inputs change, the full base configuration and rule set scan added lines.
+- The `--staged` comparison misses changes to files marked `assume-unchanged` in the local Git index, different Unicode spellings of a folder name, and changes inside a submodule working copy. The first two limits matter little when CI runs `--since` on a clean checkout.
+- `--protect-rules` makes rule-change warnings fail the check. Anyone who can commit can skip the Git hook or edit the CI workflow. Use branch protection and `CODEOWNERS` to require human review of changes to `.scarlint/`, `sgconfig.yml`, any other configured rule or utility directories, and the CI workflow file (such as `.github/workflows/scarlint.yml`).
+- POSIX directory names containing backslashes are unsupported. New rules are not checked when no source files changed. Source file moves with no added lines produce no added-line findings. `--json` output is not redacted.
 - A full `check` skips hidden folders such as `.vitepress`; `--staged` and `--since` check changed files there too.
 - Removing comment markers around old code can expose a violation on a line that did not change; the staged check misses it.
 - A crash in the middle of `accept` can leave a duplicate rule or a stray test file.

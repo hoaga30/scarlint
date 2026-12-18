@@ -73,7 +73,7 @@ The AI can revise a failed candidate using the check failures, up to three total
 | `import [file...]` | Triage instruction files and create verified rules. Supports `--agent`, `--timeout`, `--yes`, `--verbose`, and `--again`. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
 | `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked and non-ignored untracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
-| `check [paths...] [--json]` or `check --staged [--json]` or `check --since <rev> [--json]` | Scan the given paths (default `.`) or check only matches touching added lines in the Git index or in HEAD since the merge base with the given revision. Print findings, including warnings. `--json` prints a JSON array. |
+| `check [paths...] [--json]` or `check --staged [--json] [--protect-rules]` or `check --since <rev> [--json] [--protect-rules]` | Scan the given paths (default `.`). With `--staged` or `--since`, check added lines and report rule changes. `--protect-rules` makes rule-change warnings errors. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
 | `list` | Show rule ID, language, severity, creation date, source, and how many times each rule triggered during staged checks or hooks on this machine (one count per finding, not the number of matches in the code). |
 | `pending` | List candidates waiting for review, sorted by ID. |
@@ -89,9 +89,9 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Completed. For `check`, there were no error-level findings. |
-| `1` | Error-level findings from `check`, failed rule tests, or a runtime error. An internal or input error in a hook is non-blocking. |
-| `2` | Invalid usage, or findings from an agent hook. |
+| `0` | Completed. For `check`, there were no error-level findings. Warnings alone still exit `0`. |
+| `1` | Error-level findings from `check` (including rule-change findings with `--protect-rules`), failed rule tests, or a runtime error. An internal or input error in a hook is non-blocking. |
+| `2` | Invalid usage (including `--protect-rules` without `--staged` or `--since`), or findings from an agent hook. |
 | `3` | Candidate saved for later review. |
 | `4` | The mistake cannot be expressed as a rule. |
 | `5` | `learn` could not verify a rule after three attempts, `accept` could not reverify a candidate, or `add` could not verify a starter rule. |
@@ -103,6 +103,26 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `accept` | `0` if saving or listing IDs succeeds. `1` if a candidate is missing or unreadable, or saving fails. `2` for an invalid ID. `5` if rechecking fails. |
 | `discard` | `0` if removal succeeds. `1` if a candidate is missing or unreadable, or recording or removal fails. `2` if an ID is invalid or none is given. |
 | `import` | `0` if no new candidate is queued and there are no failures, including plan-only runs. `1` for runtime errors before rule creation. `2` for invalid instruction inputs, including when no instruction files are found. `3` if any candidate is queued and there are no failures. `5` if any rule fails during creation or both triage replies are invalid. |
+
+## Changes to rules
+
+Since 0.5.0, `check --staged` compares `sgconfig.yml` and the files in `ruleDirs` and `utilDirs` against `HEAD` in both the Git index and the working tree. It ignores untracked files for this comparison and marks changes found only in the working tree with `(not staged)`. `check --since <rev>` compares the same inputs in `HEAD` with those at the merge base with `<rev>`.
+
+A configured rule or utility directory is skipped in the comparison if it is a symbolic link or lies under one in any compared state. `--protect-rules` reports this as an error even if nothing changed.
+
+The `scarlint-rule-change` warnings name removed rules, lowered severity, narrowed file scope, and changes to how a rule matches. They also report changes to how utility rules work (`utility rules changed`) and changes to `languageGlobs`, `ruleDirs`, or `utilDirs` (`scan settings changed`). Adding a rule or utility directory by itself does not produce a scan settings warning.
+
+When any of these inputs changes, the full rule set and configuration from the base revision scan the lines added in the change. Findings that only the base scan reports are warnings marked `(rule as it was before this change)`. A rule that was only renamed does not produce an extra finding if the renamed rule reports the same match range.
+
+In CI, use `--protect-rules` to turn these warnings into errors. Keep `fetch-depth: 0` in the generated GitHub Actions workflow and replace its `check` step with the following.
+
+```yaml
+- run: npx --no-install scarlint check --since "$BASE_SHA" --protect-rules
+  env:
+    BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+```
+
+Anyone who can commit can skip the Git hook or edit the CI workflow. Use branch protection and `CODEOWNERS` to require human review of changes to `.scarlint/`, `sgconfig.yml`, any other configured rule or utility directories, and the CI workflow file (such as `.github/workflows/scarlint.yml`).
 
 ## Suppressing a rule
 

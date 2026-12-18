@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- Report removed rules, lowered severity, narrowed scope, changed matchers, utility rules and scan settings, including unstaged rule changes during staged checks. Use `--protect-rules` to make these warnings errors.
+- Check newly added lines against the previous rules and report matches missed by the current rules during staged and since checks.
+- Indent message continuation lines and redact secrets in human-readable findings.
+
 ## 0.4.0 (unreleased)
 
 - Import automatically saves verified rules with at most 10 existing matches after successful assessment. A final confirmed missing-violation objection becomes a `May miss:` note for generated rules that pass the independent check. False positives, unstated names, contradictory messages and failed assessments queue verified candidates.
