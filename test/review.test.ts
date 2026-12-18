@@ -10,6 +10,24 @@ test("terminal controls cannot change the displayed review", () => {
   assert.equal(sanitizeTerminal("before\x1b[2J\x1b]0;title\x07after\r\u202E!"), "beforeafter!");
 });
 
+test("review prefixes every line of instruction, reason and match text", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint quoted "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  const spoof = "Created: 99, pending: 0";
+  assert.equal(await review(root, {
+    id: "no-bad", message: "Avoid bad calls", severity: "error",
+    documents: [{ id: "no-bad", language: "TypeScript", yaml: "id: no-bad\n" }],
+    examples: { valid: ["good()", "ok()"], invalid: ["bad()", "bad(1)"] },
+    existing: [{ file: "source.ts", line: 1, column: 1, endLine: 2, ruleId: "no-bad", severity: "error", message: "Reason\n" + spoof, text: "bad();\n\x1b[2J" + spoof }],
+    filesScanned: 1, scanMs: 0, notes: ["AI reason\n" + spoof], fitFailed: true,
+  }, { yes: true, allowExisting: true, importing: true, instruction: "Sentence\nContext\n" + spoof }), 3);
+  const lines = output.join("\n").split("\n");
+  assert.equal(lines.filter((line) => line === "  | " + spoof).length, 4);
+  assert.ok(!output.join("\n").includes("\x1b"));
+});
+
 test("editor arguments preserve quoted Windows paths without shell interpretation", () => {
   assert.deepEqual(editorArgs('"C:\\Program Files\\Edit\\editor.exe" --wait "two words"'),
     ["C:\\Program Files\\Edit\\editor.exe", "--wait", "two words"]);

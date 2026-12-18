@@ -1,7 +1,10 @@
+import { redact } from "./redact.js";
 import { randomUUID } from "node:crypto";
 import { extract } from "./prompt.js";
 import { object } from "./store.js";
 import { ScarlintError } from "./types.js";
+
+const safeJson = (value: unknown) => JSON.stringify(value, (_, field) => typeof field === "string" ? redact(field).text : field);
 
 export interface InstructionFile {
   file: string;
@@ -24,7 +27,7 @@ export interface Item {
 }
 
 export function triagePrompt(files: InstructionFile[], languages: string[], installed: CatalogEntry[], starters: CatalogEntry[], retry = false): string {
-  const data = JSON.stringify({
+  const data = safeJson({
     languages, installed, starters,
     files: files.map(({ file, lines }) => ({
       file,
@@ -114,7 +117,7 @@ export function parseTriage(raw: string, files: InstructionFile[], installed: Ca
 
 export function independentPrompt(item: Item, language: string): string {
   const marker = `SCARLINT_${randomUUID()}`;
-  const data = JSON.stringify({ sentence: item.quote, context: item.context, file: item.file, description: item.description });
+  const data = safeJson({ sentence: item.quote, context: item.context, file: item.file, description: item.description });
   return `Generate independent code examples in ${language}.
 The description says which part of the sentence is checked. Every violates snippet must break that part.
 Every obeys snippet must follow the whole sentence in context. Include one obeys snippet close to a violation.
@@ -152,7 +155,7 @@ export function parseIndependent(raw: string) {
 
 export function fitPrompt(item: Item, accepted: import("./types.js").AcceptedCandidate): string {
   const marker = `SCARLINT_${randomUUID()}`;
-  const data = JSON.stringify({
+  const data = safeJson({
     sentence: item.quote, context: item.context, description: item.description,
     rules: accepted.documents.map(({ yaml }) => yaml),
     matches: accepted.existing.slice(0, 5),

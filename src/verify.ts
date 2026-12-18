@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, win32 } from "node:path";
 import { stringify } from "yaml";
 import { languageOf, readScanFile, runRuleTests, scan, scanPrepared } from "./astgrep.js";
 import { projectFiles } from "./git.js";
-import { hasSecret } from "./redact.js";
+import { hasSecret, redact } from "./redact.js";
 import { checkRule } from "./schema.js";
 import { ScarlintError, type ChangedFile, type Examples, type Finding, type Hunk, type Language, type RuleDocument, type Touches, type Verify } from "./types.js";
 
@@ -22,7 +22,7 @@ function safePath(path: string): boolean {
   if (!path || path.includes("\0") || isAbsolute(path) || win32.parse(path).root) return false;
   if (path.split(/[\\/]/).some((part) => part === ".." || part === "." || !part)) return false;
   return process.platform !== "win32" || path.split(/[\\/]/).every((part) =>
-    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â²ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³]|lpt[1-9ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â²ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â³])(?:\.|$)/i.test(part));
+    !/[:*?"<>|]|[ .]$|^(?:con|prn|aux|nul|com[1-9\u00B9\u00B2\u00B3]|lpt[1-9\u00B9\u00B2\u00B3])(?:\.|$)/i.test(part));
 }
 
 const collapse = (text: string) => text.trim().replace(/\s+/g, " ");
@@ -146,7 +146,7 @@ async function testDocument(work: string, document: RuleDocument, examples: Exam
       const found = findings.find((finding) => finding.file === path);
       const label = `${kind} example ${i + 1}`;
       if (kind === "valid" && found) {
-        failures.push(`${label}, line ${found.line}: expected no finding, but ${id} matched ${JSON.stringify(found.text)}.`);
+        failures.push(`${label}, line ${found.line}: expected no finding, but ${id} matched ${JSON.stringify(redact(found.text).text)}.`);
       }
       if (kind === "invalid" && !found) {
         failures.push(`${label}, starting at line 1: expected a ${id} finding, but found none.`);
@@ -230,7 +230,7 @@ async function liveFiles(root: string, paths: string[], dest: string | undefined
       bytes = await readScanFile(root, path);
     } catch (error) {
       if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-        return { note: `Skipped ${JSON.stringify(path)} in the worktree scan: unable to scan file.` };
+        return { note: `Skipped ${JSON.stringify(redact(path).text)} in the worktree scan: unable to scan file.` };
       }
       return;
     }
@@ -290,6 +290,49 @@ async function coverage(work: string, project: string[], rule: Rule, language: L
   return false;
 }
 
+// Only exclude a dialect when every inclusion glob has an incompatible literal suffix.
+function excludesLanguage(rule: Rule, language: Language): boolean {
+  return Array.isArray(rule.files) && rule.files.length > 0 && rule.files.every((glob) => {
+    if (typeof glob !== "string" || /[\\{}]/.test(glob)) return false;
+    const suffix = /\.[a-zA-Z0-9]+$/.exec(glob)?.[0];
+    return suffix !== undefined && languageOf(`file${suffix}`) !== language;
+  });
+}
+
+function rulePatterns(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, field]) => {
+    if (key === "pattern") {
+      if (typeof field === "string") return [field];
+      if (field && typeof field.context === "string") return [field.context];
+    }
+    return rulePatterns(field);
+  });
+}
+
+function dialectRuleError(message: string): boolean {
+  return /^\s*╰▻\s*Rule contains invalid (?:kind|pattern) matcher\./m.test(message);
+}
+
+async function requiresTypeScript(work: string, doc: RuleDocument, rule: Rule): Promise<boolean> {
+  const root = join(work, "js-portability");
+  await mkdir(root);
+  const ruleFile = join(root, "rule.yml");
+  const config = join(root, "sgconfig.yml");
+  await writeFile(ruleFile, doc.yaml);
+  await writeFile(config, "ruleDirs: []\n");
+  await writeFile(join(root, "probe.js"), ";");
+  try {
+    await scan(root, { ruleFile, config }, ["probe.js"]);
+  } catch (error) {
+    if (error instanceof ScarlintError && dialectRuleError(error.hint ?? "")) return true;
+    throw error;
+  }
+  const patterns = rulePatterns([rule.rule, rule.constraints, rule.utils]);
+  const parsed = await parseableExamples(root, "JavaScript", { valid: [], invalid: patterns });
+  return parsed.invalid.length < patterns.length;
+}
+
 async function verifyVariants(work: string, rules: string, project: string[], rule: Rule, examples: Examples,
   runnable: boolean, allLanguageVariants: boolean, created: string, source: string, hasChange: boolean,
   documents: RuleDocument[], failures: string[], notes: string[]): Promise<void> {
@@ -306,6 +349,7 @@ async function verifyVariants(work: string, rules: string, project: string[], ru
     scarlint: { created, source, verified: hasChange ? "diff" : "examples" },
   };
   for (const variant of variants) {
+    if (variant.id !== rule.id && excludesLanguage(rule, variant.language)) continue;
     const doc = { ...variant, yaml: stringify({ ...rule, ...variant, metadata }), examples };
     let testErrors: string[] = [];
     if (runnable) {
@@ -321,8 +365,9 @@ async function verifyVariants(work: string, rules: string, project: string[], ru
           doc.examples = parsedExamples;
           if (!doc.examples.invalid.length) {
             const reason = `No ${doc.language} version: no invalid example parses in that dialect.`;
-            if (doc.language !== "JavaScript" && await coverage(work, project, rule, doc.language)) {
-              failures.push(`${reason} Provide examples that parse in both TypeScript and Tsx.`);
+            if (await coverage(work, project, rule, doc.language) &&
+                (doc.language !== "JavaScript" || !await requiresTypeScript(work, doc, rule))) {
+              failures.push(`${reason} ${doc.language === "JavaScript" ? "Provide at least one invalid example without TypeScript-only syntax." : "Provide examples that parse in both TypeScript and Tsx."}`);
             } else notes.push(reason);
             continue;
           }
@@ -337,7 +382,7 @@ async function verifyVariants(work: string, rules: string, project: string[], ru
     }
     if (testErrors.length) {
       if (doc.id !== rule.id) {
-        if (doc.language === "JavaScript" && testErrors.some((error) => /invalid (?:node )?kind|unknown (?:node )?kind|not a valid kind|kind[^\n]*is invalid/i.test(error))) {
+        if (doc.language === "JavaScript" && testErrors.some(dialectRuleError)) {
           notes.push("No JavaScript version: the rule uses syntax that JavaScript does not have.");
           continue;
         }
@@ -347,6 +392,7 @@ async function verifyVariants(work: string, rules: string, project: string[], ru
         continue;
       }
       failures.push(...testErrors.map((error) => `${doc.id} (${doc.language}): ${error}`));
+      return;
     }
     await writeFile(join(rules, `${doc.id}.yml`), doc.yaml);
     documents.push(doc);
@@ -359,7 +405,7 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
   if (secretRule) failures.push("Rule YAML contains a likely secret; replace it with a placeholder.");
   const runnable = checkExamples(candidate.examples, change?.diff, failures);
   const unsafe = new Set(change?.files.flatMap(({ path, oldPath }) => [path, oldPath]).filter((path) => !safePath(path)));
-  for (const path of unsafe) failures.push(`Unsafe change path ${JSON.stringify(path)}; expected a relative path without traversal.`);
+  for (const path of unsafe) failures.push(`Unsafe change path ${JSON.stringify(redact(path).text)}; expected a relative path without traversal.`);
   if (!rule || secretRule) return { ok: false, failures };
 
   const started = Date.now();
@@ -371,6 +417,7 @@ export const verify: Verify = async ({ root, candidate, change, source, created,
   try {
     const rules = join(work, "rules");
     await mkdir(rules);
+    // Full check skips dot-prefixed directories, including vendored code in .yarn.
     const project = (await projectFiles(root)).filter((path) => safePath(path) && !path.split("/").some((part) => part.startsWith(".")));
     await verifyVariants(work, rules, project, rule, candidate.examples, runnable, allLanguageVariants, created, source, Boolean(change), documents, failures, notes);
     if (change && !unsafe.size) {
@@ -424,7 +471,7 @@ export type Snippet = string | { code: string; path?: string };
 
 function snippetPathSafe(path: string): boolean {
   return path.length <= 200 && safePath(path) && path.split(/[\\/]/).every((part) =>
-    !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com[1-9Â¹Â²Â³]|lpt[1-9Â¹Â²Â³])(?:\.|$)/i.test(part));
+    !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com[1-9\u00B9\u00B2\u00B3]|lpt[1-9\u00B9\u00B2\u00B3])(?:\.|$)/i.test(part));
 }
 
 function neutralPath(document: RuleDocument): string {
@@ -473,7 +520,7 @@ export async function independentCheck(documents: RuleDocument[], examples: Reco
       const result = await scanSnippet(documents, snippet);
       if (!result.parsed) continue;
       parseable++;
-      const label = ` (${result.path}): ${JSON.stringify(result.code.slice(0, 300))}`;
+      const label = ` (${result.path}): ${JSON.stringify(redact(result.code).text.slice(0, 300))}`;
       if (!result.covered && kind === "invalid") failures.push("Violates but language is not covered" + label);
       else if (result.matched !== (kind === "invalid")) failures.push((kind === "invalid" ? "Violates but unmatched" : "Obeys but matched") + label);
     }
@@ -485,5 +532,5 @@ export async function independentCheck(documents: RuleDocument[], examples: Reco
 export async function checkFitClaim(documents: RuleDocument[], code: string, flagsAllowed: boolean, path?: string): Promise<boolean> {
   if (hasSecret(code)) throw new Error("Fit review snippet contains a likely secret.");
   const result = await scanSnippet(documents, path === undefined ? code : { code, path });
-  return result.parsed && result.matched === flagsAllowed;
+  return !result.parsed || result.matched === flagsAllowed;
 }

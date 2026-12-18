@@ -91,7 +91,7 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
     : JSON.stringify({ decision: "not_expressible", reason: "Same\nsyntax", fallback: { kind: "unit_test", suggestion: "Test behavior" } }));
   assert.equal(await importRules(opts, { agent }), 0);
   assert.equal(output[0], "AGENTS.md:1  Avoid bad calls");
-  assert.equal(output[1], "  Avoid bad calls in every file");
+  assert.equal(output[1], "  | Avoid bad calls in every file");
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
   assert.match(output[4]!, /clear\.\.\.$/);
@@ -99,14 +99,14 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.ok(!output.some((line) => line.includes("Convention") || line.includes("dropped")));
   output.length = 0;
   assert.equal(await importRules({ ...opts, verbose: true }, { agent }), 0);
-  assert.ok(output.includes("  Convention"));
-  assert.ok(output.includes("  First second"));
+  assert.ok(output.includes("  | Convention"));
+  assert.ok(output.includes("  | First\n  | second"));
   output.length = 0;
   const onlyRule = fake((prompt) => prompt.includes("_BEGIN_FILES>>>")
     ? reply([rule])
     : JSON.stringify({ decision: "not_expressible", reason: "Same\nsyntax", fallback: { kind: "unit_test", suggestion: "Test behavior" } }));
   assert.equal(await importRules({ ...opts, yes: true }, { agent: onlyRule }), 0);
-  assert.ok(output.includes("Not checkable: Same syntax"));
+  assert.ok(output.includes("  | Not checkable: Same\n  | syntax"));
   assert.ok(output.some((line) => line.includes("not checkable: 1, failed: 0")));
   assert.ok(output.some((line) => line.startsWith("Starting ")));
   assert.ok(output.some((line) => line.startsWith("Finished checking ")));
@@ -144,6 +144,54 @@ test("instruction size and missing default parent", async (t) => {
   await writeFile(join(root, "AGENTS.md"), "x".repeat(200 * 1024 + 1));
   await assert.rejects(readInstructions(root, root, []), /200 KB/);
 
+});
+
+test("instruction names are redacted in plans and errors", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint names "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  const secret = "ghp_" + "a".repeat(36);
+  const file = secret + ".md";
+  await writeFile(join(root, file), "Avoid bad calls");
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  const agent = fake((prompt) => {
+    assert.ok(!prompt.includes(secret));
+    assert.match(prompt, /REDACTED\.md/);
+    return reply([{ ...rule, file: "REDACTED.md" }]);
+  });
+  assert.equal(await importRules({ root, cwd: root, paths: [file], yes: false, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 0);
+  assert.match(output.join("\n"), /REDACTED\.md:1/);
+  assert.ok(!output.join("\n").includes(secret));
+  await assert.rejects(readInstructions(root, root, [secret + "-missing.md"]), (error: Error) => !error.message.includes(secret) && error.message.includes("REDACTED"));
+});
+
+test("reserved files are refused and unresolved default links are skipped", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint refused "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "sgconfig.yml"), "rules");
+  await writeFile(join(root, "AGENTS.md"), "Avoid bad calls");
+  await assert.rejects(readInstructions(root, root, ["sgconfig.yml"]), /Reserved instruction file/);
+  await assert.rejects(readInstructions(root, root, [".scarlint/pending/example.json"]), /Reserved instruction file/);
+  await t.test("symlinks", async (t) => {
+    try {
+      await symlink("missing.md", join(root, "CLAUDE.md"), "file");
+      await symlink("GEMINI.md", join(root, "GEMINI.md"), "file");
+    } catch (error) {
+      if (["EPERM", "EACCES", "ENOSYS", "ENOTSUP"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        t.skip("Platform refuses symlinks");
+        return;
+      }
+      throw error;
+    }
+    const output: string[] = [];
+    t.mock.method(console, "log", (line: string) => output.push(line));
+    assert.deepEqual(await readInstructions(root, root, []), [{ file: "AGENTS.md", lines: ["Avoid bad calls"] }]);
+    for (const file of ["CLAUDE.md", "GEMINI.md"]) {
+      assert.ok(output.some((line) => line.includes(`Skipping ${file}`)));
+      await assert.rejects(readInstructions(root, root, [file]), /symlink/);
+    }
+  });
 });
 
 test("triage retains distinct rules sharing one quote", () => {
@@ -201,12 +249,13 @@ test("triage context uses corrected line and nearest heading", () => {
 });
 
 test("fit review saves only fitting rules", async (t) => {
-  for (const answer of ['{"fits":true}', '{"fits":false,"reason":"Flags good","code":"good();","claim":"flags_allowed"}', '{"fits":false,"reason":"Misses bad","code":"bad();","claim":"misses_violation"}', '{"fits":false,"reason":"Too broad","code":"bad()","claim":"unstated_name"}', "invalid"]) {
+  for (const answer of ['{"fits":false,"reason":"Misses rare form","code":"bad(2);","claim":"misses_violation"}', '{"fits":true}', '{"fits":false,"reason":"Flags good","code":"good();","claim":"flags_allowed"}', '{"fits":false,"reason":"Misses bad","code":"bad();","claim":"misses_violation"}', '{"fits":false,"reason":"Too broad","code":"bad()","claim":"unstated_name"}', "invalid"]) {
     const root = await mkdtemp(join(tmpdir(), "scarlint fit "));
     t.after(() => rm(root, { recursive: true, force: true }));
     await git(root, ["init"]);
     await writeFile(join(root, "AGENTS.md"), "# Scope\nAvoid bad calls\nOnly direct calls");
     await writeFile(join(root, "source.ts"), "bad();");
+    let generations = 0;
     const agent = fake((prompt) => {
       if (prompt.includes("_BEGIN_FILES>>>")) return reply([rule]);
       assert.match(prompt, /# Scope/);
@@ -217,10 +266,16 @@ test("fit review saves only fitting rules", async (t) => {
         return answer;
       }
       assert.match(prompt, /Context/);
+      generations++;
+      if (answer.includes("Misses rare form") && generations > 1) assert.match(prompt, /Misses rare form/);
       return candidate;
     });
     const fits = answer.includes("true") || answer.includes("flags_allowed") || answer.includes("misses_violation");
     assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), fits ? 0 : 3);
+    if (answer.includes("Misses rare form")) {
+      assert.equal(generations, 3);
+      assert.match(await readFile(join(root, ".scarlint/rules/no-bad.yml"), "utf8"), /pattern: bad\(\)/);
+    }
     if (!fits) {
       const pending = await readFile(join(root, ".scarlint/pending/no-bad.json"), "utf8");
       assert.match(pending, /fitFailed/);
@@ -265,15 +320,22 @@ test("starter fit objection queues without regeneration", async (t) => {
   t.after(() => rm(root, { recursive: true, force: true }));
   await git(root, ["init"]);
   await writeFile(join(root, "AGENTS.md"), "Never eval");
-  await writeFile(join(root, "source.ts"), "good();");
+  const secret = "some-long-password-123";
+  await writeFile(join(root, "source.ts"), `eval(password = "${secret}");\n`);
   let calls = 0;
   const agent = fake((prompt) => {
     calls++;
     if (prompt.includes("_BEGIN_FILES>>>")) return reply([{ ...entry(2, "starter", { id: "no-eval" }), line: 1 }]);
     assert.match(prompt, /_BEGIN_FIT>>>/);
+    assert.ok(!prompt.includes(secret));
+    assert.match(prompt, /REDACTED/);
     return '{"fits":false,"reason":"Unstated name","code":"eval","claim":"unstated_name"}';
   });
   assert.equal(await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent }), 3);
   assert.equal(calls, 2);
-  assert.match(await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8"), /Unstated name/);
+  const pending = await readFile(join(root, ".scarlint/pending/no-eval.json"), "utf8");
+  assert.match(pending, /Unstated name/);
+  assert.ok(!pending.includes(secret));
+  assert.match(pending, /REDACTED/);
+  assert.equal(await accept(root, "no-eval"), 0);
 });

@@ -35,6 +35,21 @@ function fake(ask: (prompt: string) => string): Agent {
   return { name: "custom", ask: async (prompt) => ask(prompt) };
 }
 
+test("learn retains a verified rule after an AI retry fails", async (t) => {
+  const { opts } = await fixture(t);
+  let attempts = 0;
+  const result = await learn({ ...opts, assess: async () => ["Fit objection"] }, {
+    agent: fake(() => {
+      if (++attempts === 1) return JSON.stringify(candidate);
+      throw new Error("Agent timed out");
+    }),
+  });
+  assert.equal(result.kind, "accepted");
+  assert.equal(result.accepted.fitFailed, true);
+  assert.match(result.accepted.notes.join("\n"), /AI retry failed:.*Agent timed out/);
+  assert.equal(attempts, 2);
+});
+
 test("learn verifies a commit and redacts the diff, commit message and description before sending", async (t) => {
   const { root, opts, logs } = await fixture(t);
   const path = "-caf\u00e9 file.ts";
@@ -95,6 +110,22 @@ test("learn stops after three attempts and returns the last failures", async (t)
   assert.equal(attempts, 3);
   assert.equal(result.kind, "failed");
   assert.match(result.failures.join("\n"), /reason/);
+});
+
+test("learn redacts rejected examples before serializing retry feedback", async (t) => {
+  const { opts } = await fixture(t);
+  const secret = "some-long-password-123";
+  const rejected = structuredClone(candidate);
+  rejected.candidate.examples.valid[0] = `password = "${secret}";`;
+  let attempts = 0;
+  const result = await learn(opts, { agent: fake((prompt) => {
+    if (++attempts === 1) return JSON.stringify(rejected);
+    assert.ok(!prompt.includes(secret));
+    assert.match(prompt, /REDACTED/);
+    return JSON.stringify(candidate);
+  }) });
+  assert.equal(result.kind, "accepted");
+  assert.equal(attempts, 2);
 });
 
 test("learn returns triage and propagates agent failures without retrying", async (t) => {

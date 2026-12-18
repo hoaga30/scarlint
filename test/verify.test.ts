@@ -221,4 +221,38 @@ test("snippet scans respect scope, language and safe fallback paths", async () =
   assert.equal(await checkFitClaim(documents, code, false, "other/index.ts"), true);
   assert.equal(await checkFitClaim(documents, code, true, "../../x.ts"), true);
   assert.equal(await checkFitClaim(documents, code, true, "C:/x.ts"), true);
+  assert.equal(await checkFitClaim(documents, "const = ;", true, "src/example.ts"), true);
+  assert.equal(await checkFitClaim(documents, code, false, "src/example.js"), true);
+  assert.equal(await checkFitClaim(documents, code, true, "src/example.js"), false);
+  for (const device of ["COM\u00B9", "LPT\u00B2", "COM\u00B3"]) {
+    assert.equal(await checkFitClaim(documents, code, true, `other/${device}.ts`), true);
+  }
+});
+
+test("portable rules require JS examples only when JS files are in scope", async (t) => {
+  const opts = await repository(t, { "src/live.ts": "legacy(1);", "src/live.js": "legacy(2);" });
+  const typed = { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['src/**']\n",
+    examples: { ...candidate.examples, invalid: ["legacy(value as string);", "legacy(other as number);"] } };
+  const rejected = await verify({ ...opts, candidate: typed });
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) assert.match(rejected.failures.join("\n"), /without TypeScript-only syntax/);
+  const accepted = await verify({ ...opts, candidate: { ...typed, ruleYaml: typed.ruleYaml + "ignores: ['**/*.js']\n" } });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted));
+  if (accepted.ok) assert.deepEqual(accepted.accepted.documents.map(({ language }) => language), ["TypeScript"]);
+});
+
+test("extension-excluded variants have no saved documents or tests", async (t) => {
+  const opts = await repository(t, { "live.ts": "legacy(1);", "live.tsx": "legacy(2);", "live.js": "legacy(3);" });
+  const scoped = { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['**/*.ts']\n" };
+  const result = await verify({ ...opts, candidate: scoped, allLanguageVariants: true });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.deepEqual(result.accepted.documents.map(({ language }) => language), ["TypeScript"]);
+  await saveRule(opts.root, result.accepted);
+  assert.deepEqual((await readdir(join(opts.root, ".scarlint/rules"))).filter((file) => file.endsWith(".yml")), ["no-legacy.yml"]);
+  assert.deepEqual((await readdir(join(opts.root, ".scarlint/tests"))).filter((file) => file.endsWith(".yml")), ["no-legacy-test.yml"]);
+  assert.equal((await runRuleTests(await scanConfig(opts.root))).ok, true);
+  const broad = await verify({ ...opts, candidate: { ...candidate, ruleYaml: candidate.ruleYaml + "files: ['future/**']\n" } });
+  assert.equal(broad.ok, true, JSON.stringify(broad));
+  if (broad.ok) assert.equal(broad.accepted.documents.length, 3);
 });

@@ -8,11 +8,22 @@ import { inside } from "./check.js";
 import { projectFiles } from "./git.js";
 import { learn } from "./learn.js";
 import { redact } from "./redact.js";
-import { ask, review, sanitizeTerminal } from "./review.js";
+import { ask, quoteReviewText, review, sanitizeTerminal } from "./review.js";
 import { starterRules } from "./starter.js";
 import { listRules, missing, safePath } from "./store.js";
 import { fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
 import { ScarlintError, type AcceptedCandidate, type Agent, type LearnOptions, type LearnResult } from "./types.js";
+
+async function unresolvedLink(root: string, file: string): Promise<boolean> {
+  let path = root;
+  for (const part of file.split("/")) {
+    path = resolve(path, part);
+    const stat = await lstat(path).catch(() => undefined);
+    if (stat?.isSymbolicLink() && !await realpath(path).catch(() => undefined)) return true;
+    if (!stat) return false;
+  }
+  return false;
+}
 
 async function defaults(root: string): Promise<string[]> {
   const paths = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".github/copilot-instructions.md"];
@@ -27,7 +38,12 @@ async function defaults(root: string): Promise<string[]> {
       .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".mdc"))
       .map((entry) => `.cursor/rules/${entry.name}`).sort());
   } catch (error) {
-    if (!missing(error) && (error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+    if ((error as NodeJS.ErrnoException).code === "ELOOP" ||
+        (missing(error) && await unresolvedLink(root, ".cursor/rules"))) {
+      log("Skipping .cursor/rules: unresolved symlink.");
+    } else if (!missing(error) && (error as NodeJS.ErrnoException).code !== "ENOTDIR") {
+      throw new ScarlintError(redact(String(error)).text, undefined, 2);
+    }
   }
   return paths;
 }
@@ -43,35 +59,46 @@ export async function readInstructions(root: string, cwd: string, paths: string[
     const file = inside(root, resolve(explicit ? cwd : root, path));
     if (!file) throw new ScarlintError("Import paths must be inside the repository.", undefined, 2);
 
+    const display = redact(file).text;
+    if (/^(?:sgconfig\.yml$|\.scarlint(?:\/|$))/i.test(file)) {
+      throw new ScarlintError("Reserved instruction file: " + display, undefined, 2);
+    }
     let bytes: Buffer;
     try {
       const target = explicit ? await safePath(root, file) : await realpath(resolve(root, file));
       if (inside(canonicalRoot, await realpath(target)) === undefined) {
-        log(`Skipping ${file}: points outside the repository.`);
+        log(`Skipping ${display}: points outside the repository.`);
         continue;
+      }
+      const local = inside(canonicalRoot, await realpath(target))!;
+      if (/^(?:sgconfig\.yml$|\.scarlint(?:\/|$))/i.test(local)) {
+        throw new ScarlintError("Reserved instruction file: " + display, undefined, 2);
       }
       if (realFiles.has(target)) continue;
       const stat = await lstat(target);
       if (!stat.isFile()) {
         if (!explicit) {
-          log(`Skipping ${file}: not a regular instruction file.`);
+          log(`Skipping ${display}: not a regular instruction file.`);
           continue;
         }
-        throw new ScarlintError(`Not a regular instruction file: ${file}`, undefined, 2);
+        throw new ScarlintError(`Not a regular instruction file: ${display}`, undefined, 2);
       }
-      if (stat.size > 200 * 1024) throw new ScarlintError("Instruction file exceeds 200 KB: " + file, undefined, 2);
+      if (stat.size > 200 * 1024) throw new ScarlintError("Instruction file exceeds 200 KB: " + display, undefined, 2);
       bytes = await readFile(target);
       realFiles.add(target);
     } catch (error) {
-      if (!explicit && (missing(error) || (error as NodeJS.ErrnoException).code === "ENOTDIR")) continue;
-      throw error;
+      if (!explicit && ["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        if ((error as NodeJS.ErrnoException).code === "ELOOP" || await unresolvedLink(root, file)) log("Skipping " + display + ": unresolved symlink.");
+        continue;
+      }
+      throw new ScarlintError(redact(String(error)).text, undefined, 2);
     }
     const content = bytes.toString("utf8");
     if (seen.has(content)) continue;
     seen.add(content);
     size += bytes.length;
-    if (size > 200 * 1024) throw new ScarlintError(`Instruction files exceed 200 KB: ${[...files.map((entry) => entry.file), file].join(", ")}`, undefined, 2);
-    files.push({ file, lines: redact(content).text.split(/\r\n|\n|\r/) });
+    if (size > 200 * 1024) throw new ScarlintError(`Instruction files exceed 200 KB: ${[...files.map((entry) => entry.file), display].join(", ")}`, undefined, 2);
+    files.push({ file: display, lines: redact(content).text.split(/\r\n|\n|\r/) });
   }
   if (!files.length) throw new ScarlintError("No instruction files found.", "Run scarlint import <file>.", 2);
   return files;
@@ -94,11 +121,15 @@ async function checkIndependent(accepted: AcceptedCandidate, snippets: Promise<R
   }
 }
 
-async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent): Promise<string[]> {
+async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent, lastAttempt = false): Promise<string[]> {
   try {
     const objection = parseFit(await agent.ask(redact(fitPrompt(item, accepted)).text));
     if (!objection) return [];
     if (objection.claim !== "unstated_name" && !await checkFitClaim(accepted.documents, objection.code, objection.claim === "flags_allowed", objection.path)) return [];
+    if (lastAttempt && objection.claim === "misses_violation") {
+      accepted.notes.push(redact("May miss: " + objection.reason).text);
+      return [];
+    }
     return [redact("Fit review: " + objection.reason).text];
   } catch (error) {
     return [redact("Fit review could not run: " + (error instanceof Error ? error.message : String(error))).text];
@@ -111,14 +142,14 @@ async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promis
     return learn({
       ...opts, source: null, description: item.description! + "\nContext (instruction file):\n" + item.context, importing: true,
       log: (line) => log(`${item.file}:${item.line}  ${line}`),
-      assess: async (accepted) => {
+      assess: async (accepted, lastAttempt) => {
         snippets ??= agent.ask(redact(independentPrompt(item, accepted.documents[0]!.language)).text).then(parseIndependent);
         const independent = await checkIndependent(accepted, snippets);
         if (independent.length) {
           accepted.independentFailed = true;
           return independent;
         }
-        const fit = await checkFit(item, accepted, agent);
+        const fit = await checkFit(item, accepted, agent, lastAttempt);
         if (fit.length) accepted.fitFailed = true;
         return fit;
       },
@@ -185,18 +216,18 @@ function location(item: Item): string {
 function printPlan({ items, dropped, todo }: Plan, verbose: boolean): void {
   for (const item of items.filter((item) => item.verdict === "rule")) {
     log(location(item));
-    log(`  ${item.description}`);
-    if (verbose) log(`  ${item.reason}`);
+    console.log(quoteReviewText(item.description!));
+    if (verbose) console.log(quoteReviewText(item.reason));
   }
   for (const item of items.filter((item) => item.verdict === "starter" || item.verdict === "covered")) {
     log(`${location(item)}  [${item.verdict}: ${item.id}]`);
-    if (verbose) log(`  ${item.reason}`);
+    if (verbose) console.log(quoteReviewText(item.reason));
   }
   const unchecked = items.filter((item) => item.verdict === "not_checkable");
   log(`${unchecked.length} sentence${unchecked.length === 1 ? "" : "s"} cannot be checked by syntax`);
   for (const item of unchecked) {
     log(location(item));
-    if (verbose) log(`  ${item.reason}`);
+    if (verbose) console.log(quoteReviewText(item.reason));
   }
   if (dropped) log(`${dropped} invalid or duplicate items dropped.`);
   const calls = todo.reduce((total, item) => total + (item.verdict === "rule" ? 7 : 1), 0);
@@ -227,7 +258,7 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
         const value = result.value;
         if (value.kind === "not_expressible") {
           unchecked++;
-          log(`Not checkable: ${value.reason}`);
+          console.log(quoteReviewText(`Not checkable: ${value.reason}`));
           continue;
         }
         if (value.kind === "failed") throw new Error(value.failures.join("\n"));

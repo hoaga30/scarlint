@@ -1,3 +1,4 @@
+import { redact } from "./redact.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -69,13 +70,15 @@ export function ask(question: string): Promise<string> {
   return reader.question(question).finally(() => reader.close());
 }
 
+export const quoteReviewText = (text: string) => sanitizeTerminal(redact(text).text.replace(/\r\n?/g, "\n")).split(/[\n\u2028\u2029]/).map(line => "  | " + line).join("\n");
+
 function show(accepted: AcceptedCandidate): void {
   const lines = [
-    ...accepted.notes,
-    accepted.message,
-    ...accepted.documents.map((doc) => doc.yaml),
+    ...accepted.notes.map(quoteReviewText),
+    quoteReviewText(accepted.message),
+    ...accepted.documents.map((doc) => quoteReviewText(doc.yaml)),
     `Scanned ${accepted.filesScanned} files in ${accepted.scanMs} ms. Existing matches: ${accepted.existing.length}`,
-    ...accepted.existing.slice(0, 10).map((f) => `${f.file}:${f.line}:${f.column}  ${f.ruleId}  ${f.message}`),
+    ...accepted.existing.slice(0, 10).map((f) => quoteReviewText(`${f.file}:${f.line}:${f.column}  ${f.ruleId}  ${f.message}\n${f.text}`)),
     ...(accepted.existing.length > 10 ? [`... and ${accepted.existing.length - 10} more`] : []),
   ];
   console.log(sanitizeTerminal(lines.join("\n")));
@@ -113,7 +116,7 @@ async function pending(root: string, accepted: AcceptedCandidate, exactId = fals
   for (let index = 1; ; index++) {
     const id = index === 1 ? accepted.id : `${accepted.id}-${index}`;
     try {
-      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify({ ...accepted, exactId }, null, 2) + "\n", true);
+      await atomicWrite(await safePath(root, `.scarlint/pending/${id}.json`), JSON.stringify({ ...accepted, exactId }, (_, value) => typeof value === "string" ? redact(value).text : value, 2) + "\n", true);
       console.log(`Not installed yet. Review the rule above, then run: npx scarlint accept ${id}`);
       return 3;
     } catch (error) {
@@ -127,7 +130,7 @@ export async function review(
 ): Promise<number> {
   let accepted = initial;
   for (;;) {
-    if (options.instruction) console.log(sanitizeTerminal(options.instruction));
+    if (options.instruction) console.log(quoteReviewText(options.instruction));
     show(accepted);
     if (options.yes) {
       if (options.importing && (accepted.independentFailed || accepted.fitFailed || accepted.existing.length > DEFAULT_MAX_EXISTING)) return pending(root, accepted, options.exactId);

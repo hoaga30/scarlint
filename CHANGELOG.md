@@ -2,6 +2,8 @@
 
 ## 0.3.0 (unreleased)
 
+- Import automatically saves verified rules with at most 10 existing matches after successful assessment. A final missing-violation objection becomes a `May miss:` note for generated rules that pass the independent check. False positives, unstated names, contradictory messages and failed assessments queue verified candidates.
+- Redact instruction filenames and serialized match text, prefix untrusted review lines, skip unresolved default symlinks with a message, and refuse explicit symlinks, `sgconfig.yml` and files under `.scarlint/` as instructions.
 - Import includes instruction context in rule generation and checks, and queues candidates that fail final fit review. Verification scans validated files in place for unscoped rules without a diff.
 - Import independently checks generated rules, filters starters by language, preserves queued starter variants, and reports pending (3) or failed (5) outcomes.
 - Avoid full-text discovery scans during verification; redact URL passwords.

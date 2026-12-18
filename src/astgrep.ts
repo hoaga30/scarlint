@@ -141,7 +141,8 @@ export async function scanPrepared(cwd: string, target: Target, paths: string[])
     const diagnostic = stderr.split(/\r?\n/).find((line) => /^\s*ERROR:/.test(line));
     if ((code !== 0 && code !== 1) || diagnostic) {
       const reason = diagnostic ?? stderr.trim().split(/\r?\n/)[0];
-      throw new ScarlintError(`ast-grep scan failed (exit ${code ?? "unknown"})${reason ? `: ${reason}` : "."}`);
+      const causes = stderr.split(/\r?\n/).filter((line) => /^\s*╰▻\s*/.test(line)).join("\n");
+      throw new ScarlintError(`ast-grep scan failed (exit ${code ?? "unknown"})${reason ? `: ${reason}` : "."}`, causes || undefined);
     }
     const lines = stdout.split(/\r?\n/);
     if (lines.at(-1) === "") lines.pop();

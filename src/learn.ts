@@ -37,7 +37,15 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
   let lastVerified: Extract<Awaited<ReturnType<Learn>>, { kind: "accepted" }> | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     log(`Asking ${agent.name} for a rule (attempt ${attempt + 1} of 3, waiting up to ${Math.round(timeoutMs / 1000)} s)...`);
-    const raw = await agent.ask(buildPrompt({ ...input, ...(previous ? { previous } : {}) }));
+    let raw: string;
+    try {
+      raw = await agent.ask(buildPrompt({ ...input, ...(previous ? { previous } : {}) }));
+    } catch (error) {
+      if (!lastVerified) throw error;
+      lastVerified.accepted.fitFailed = true;
+      lastVerified.accepted.notes.push(safe("AI retry failed: " + String(error)));
+      return lastVerified;
+    }
     let reply: AgentReply | undefined;
     try {
       reply = parseReply(raw);
@@ -55,13 +63,13 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
       const result = await verify({ root, candidate: reply.candidate, ...(change ? { change } : {}), source: importing ? "import" : label, created, ...(importing ? { maxExisting: Infinity } : {}) });
       if (result.ok) {
         lastVerified = { kind: "accepted", accepted: result.accepted, ...(change ? { change } : {}) };
-        failures = (await assess?.(result.accepted) ?? []).map(safe);
+        failures = (await assess?.(result.accepted, attempt === 2) ?? []).map(safe);
         if (!failures.length) return lastVerified;
         result.accepted.notes.push(...failures);
       } else failures = result.failures;
     }
     log(`Attempt ${attempt + 1} rejected by ${failures.length === 1 ? "1 check" : `${failures.length} checks`}.`);
-    previous = { reply: safe(raw), failures: failures.map(safe) };
+    previous = { reply: reply ? JSON.stringify(reply, (_, value) => typeof value === "string" ? safe(value) : value) : safe(raw.replace(/\\(["'`])/g, "$1")), failures: failures.map(safe) };
   }
   return lastVerified ?? { kind: "failed", failures };
 };
