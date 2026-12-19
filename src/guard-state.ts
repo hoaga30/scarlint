@@ -29,6 +29,15 @@ export function guardFinding(file: string, message: string): Finding {
     message: clean(message), line: 1, column: 1, endLine: 1, text: "" };
 }
 
+export function normalizeLinkTarget(target: string, platform: NodeJS.Platform): string {
+  if (platform !== "win32") return target;
+  const normalized = target.replace(/\\/g, "/")
+    .replace(/^\/\/\?\/UNC\//i, "//")
+    .replace(/^\/\/\?\//, "");
+  if (/^(?:[a-z]:)?\/+$/i.test(normalized)) return normalized.replace(/\/+$/, "/");
+  return normalized.replace(/\/+$/, "");
+}
+
 export async function state(root: string, revision: string | undefined, warnings: Finding[], folder: string, worktree = false): Promise<State> {
   const result: State = { rules: [], utils: new Map(), config: {}, links: new Map(), invalid: new Set(), present: false, blocked: new Set() };
   const insensitive = await ignoreCase(root);
@@ -86,7 +95,7 @@ export async function state(root: string, revision: string | undefined, warnings
           if (mode.startsWith("120000 ")) {
             const parent = file.split("/").slice(0, -1).join("/") || ".";
             const value = worktree ? (await throughLink(root, parent) ? undefined : await readlink(resolve(root, file)).catch(() => undefined)) : await gitBlob(root, `${revision ?? ""}:${file}`);
-            if (value !== undefined) result.links.set(file, value);
+            if (value !== undefined) result.links.set(file, normalizeLinkTarget(value, process.platform));
             continue;
           }
           if (blocked) continue;

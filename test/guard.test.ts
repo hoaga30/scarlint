@@ -6,6 +6,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { check, formatFinding } from "../src/check.js";
 import { ruleChanges } from "../src/guard.js";
+import { normalizeLinkTarget } from "../src/guard-state.js";
+
+test("symbolic link targets use platform-specific spelling", () => {
+  assert.equal(normalizeLinkTarget("\\\\?\\C:\\rules\\", "win32"), "C:/rules");
+  assert.equal(normalizeLinkTarget("C:/rules", "win32"), "C:/rules");
+  assert.equal(normalizeLinkTarget("C:\\", "win32"), "C:/");
+  assert.notEqual(normalizeLinkTarget("C:\\", "win32"), normalizeLinkTarget("C:", "win32"));
+  assert.equal(normalizeLinkTarget("..\\rules", "win32"), "../rules");
+  assert.equal(normalizeLinkTarget("\\\\?\\UNC\\server\\share\\", "win32"), "//server/share");
+  assert.equal(normalizeLinkTarget("..\\rules/", "linux"), "..\\rules/");
+});
 
 test("rule changes and old matches use Git states", async t => {
   const root = await mkdtemp(join(tmpdir(), "scarlint guard "));
