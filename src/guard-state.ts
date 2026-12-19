@@ -38,12 +38,27 @@ export function normalizeLinkTarget(target: string, platform: NodeJS.Platform): 
   return normalized.replace(/\/+$/, "");
 }
 
-export async function state(root: string, revision: string | undefined, warnings: Finding[], folder: string, worktree = false): Promise<State> {
+export function addWorktreeRulePaths(entries: Map<string, string>, paths: Iterable<string>, fold: (value: string) => string): void {
+  const seen = new Set([...entries.keys()].map(fold));
+  for (const file of paths) {
+    const key = fold(file);
+    if (seen.has(key) || (file !== "sgconfig.yml" && !/\.ya?ml$/i.test(file))) continue;
+    entries.set(file, "100644 ");
+    seen.add(key);
+  }
+}
+
+export async function state(root: string, revision: string | undefined, warnings: Finding[], folder: string,
+  worktree: boolean | { base: string; untracked: string[] } = false): Promise<State> {
   const result: State = { rules: [], utils: new Map(), config: {}, links: new Map(), invalid: new Set(), present: false, blocked: new Set() };
   const insensitive = await ignoreCase(root);
   const fold = (value: string) => insensitive ? value.toLowerCase() : value;
   const listing = await git(root, revision ? ["ls-tree", "-r", "-z", revision] : ["ls-files", "-s", "-z"]);
   const entries = listingEntries(listing);
+  if (typeof worktree === "object") {
+    const base = listingEntries(await git(root, ["ls-tree", "-r", "-z", worktree.base]));
+    addWorktreeRulePaths(entries, [...worktree.untracked, ...base.keys()], fold);
+  }
   const warn = (file: string) => {
     result.invalid.add(file);
     if (!warnings.some(f => f.file === guardFinding(file, "").file)) warnings.push(guardFinding(file, "Cannot read or validate rule configuration (including invalid UTF-8)."));
@@ -68,7 +83,10 @@ export async function state(root: string, revision: string | undefined, warnings
     }
   }
   const source = await read("sgconfig.yml");
-  if (source === undefined) return result;
+  if (source === undefined) {
+    if (!result.invalid.has("sgconfig.yml")) result.present = false;
+    return result;
+  }
   try {
     result.config = parseConfig(source);
     for (const key of ["ruleDirs", "utilDirs"]) {

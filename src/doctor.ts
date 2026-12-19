@@ -76,12 +76,16 @@ async function checkAgent(root: string, agent: "claude" | "codex"): Promise<Resu
   const path = agent === "claude" ? ".claude/settings.json" : ".codex/hooks.json";
   const source = await readOptional(await safePath(root, path));
   if (source === undefined) return { status: "skipped", detail: "not configured" };
-  const entries = object(object(JSON.parse(source))?.hooks)?.PostToolUse;
+  const hooks = object(object(JSON.parse(source))?.hooks);
   const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : "apply_patch";
-  const configured = Array.isArray(entries) && entries.some(entry => entry?.matcher === matcher &&
-    Array.isArray(entry.hooks) && entry.hooks.some((h: unknown) => object(h)?.type === "command" &&
-      object(h)?.command === `npx --no-install scarlint hook ${agent}`));
-  if (!configured) return problem(`missing scarlint hook in ${path}`, `npx scarlint init --agent ${agent}`);
+  for (const event of ["PostToolUse", "Stop"]) {
+    const entries = hooks?.[event];
+    const configured = Array.isArray(entries) && entries.some(entry => entry &&
+      (event === "Stop" || entry.matcher === matcher) &&
+      Array.isArray(entry.hooks) && entry.hooks.some((h: unknown) => object(h)?.type === "command" &&
+        object(h)?.command === `npx --no-install scarlint hook ${agent}`));
+    if (!configured) return problem(`missing scarlint ${event} hook in ${path}`, `npx scarlint init --agent ${agent}`);
+  }
   return agent === "codex" ? { status: "ok", detail: "trust (/hooks) cannot be checked externally" } : { status: "ok" };
 }
 
@@ -119,7 +123,7 @@ async function checkCanary(root: string): Promise<Result> {
       const findings = await check(temp, [], true);
       const reports: string[] = [];
       const code = await hook(await realpath(temp), temp, "claude",
-        JSON.stringify({ tool_input: { file_path: file } }), message => reports.push(message));
+        JSON.stringify({ tool_input: { file_path: file } }), message => { reports.push(message); });
       const missed = [];
       if (!findings.some(f => f.ruleId === rule.id)) missed.push("commit check");
       if (code !== 2 || !reports.some(message => message.split("\n")[0]?.endsWith(`  ${rule.id}`))) missed.push("edit hook");

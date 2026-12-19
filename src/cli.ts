@@ -11,6 +11,7 @@ import { repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { init } from "./init.js";
 import { prune } from "./prune.js";
+import { redact } from "./redact.js";
 import { acceptMany, listPending, reviewQueue, review, sanitizeTerminal } from "./review.js";
 import { listRules, scanConfig } from "./store.js";
 import { ScarlintError, type AgentName, type ChangeSource } from "./types.js";
@@ -221,11 +222,10 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     case "hook": {
       const agent = positionals[0];
       if (agent !== "claude" && agent !== "codex") usage("Choose scarlint hook claude or scarlint hook codex.");
-      const repo = await root();
       process.stdin.setEncoding("utf8");
       let input = "";
       for await (const chunk of process.stdin) input += chunk;
-      return hook(repo, cwd, agent, input);
+      return hook(undefined, cwd, agent, input);
     }
     default:
       return usage(`Unknown command ${command}.`);
@@ -237,7 +237,7 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
   const hookCommand = process.argv[2] === "hook";
-  console.error(sanitizeTerminal(message.replace(/\s+/g, " ")).trim() || "Scarlint failed.");
+  console.error(sanitizeTerminal((hookCommand ? redact(message).text : message).replace(/\s+/g, " ")).trim() || "Scarlint failed.");
   if (!hookCommand && error instanceof ScarlintError && error.hint) console.error(sanitizeTerminal(error.hint));
   if (!hookCommand && process.env.SCARLINT_DEBUG === "1" && error instanceof Error && error.stack) {
     console.error(sanitizeTerminal(error.stack));

@@ -20,14 +20,15 @@ Status on 2026-12-18: v0.1 is public at https://github.com/hoaga30/scarlint. Ver
 ## Known limits, not fixed
 
 - The normal `--staged` and `--since` scans use the working tree rules. Since 0.5.0, `--staged` also compares `HEAD` with the index and the working tree for changes to `sgconfig.yml`, rule files, and utility rule files, excluding untracked files. `--since` compares the merge base with `HEAD`. When those inputs change, the full base configuration and rule set scan added lines.
-- The `--staged` comparison misses changes to files marked `assume-unchanged` in the local Git index, different Unicode spellings of a folder name, and changes inside a submodule working copy. The first two limits matter little when CI runs `--since` on a clean checkout.
+- Edit hooks only run for matched tools. Since 0.6.0, a Stop hook also checks the working tree against `HEAD` or the empty tree at the end of a turn. It includes non-ignored untracked files, so it covers shell edits and reports rule changes even when no source lines were added. It skips changes inside submodules and in files marked `assume-unchanged`. An unfixed finding is intentionally repeated once at the end of the turn even if the edit hook already reported it.
+- Git-based working-tree checks can miss changes to files marked `assume-unchanged` in the local Git index, different Unicode spellings of a folder name, and source changes inside a submodule working copy. CI runs `--since` on a clean checkout.
 - `--protect-rules` makes rule-change warnings fail the check. Anyone who can commit can skip the Git hook or edit the CI workflow. Use branch protection and `CODEOWNERS` to require human review of changes to `.scarlint/`, `sgconfig.yml`, any other configured rule or utility directories, and the CI workflow file (such as `.github/workflows/scarlint.yml`).
 - POSIX directory names containing backslashes are unsupported. New rules are not checked when no source files changed. Source file moves with no added lines produce no added-line findings. `--json` output is not redacted.
 - A full `check` skips hidden folders such as `.vitepress`; `--staged` and `--since` check changed files there too.
-- Removing comment markers around old code can expose a violation on a line that did not change; the staged check misses it.
+- Removing comment markers around old code can expose a violation on a line that did not change. Added-line checks can miss it.
 - A crash in the middle of `accept` can leave a duplicate rule or a stray test file.
 - `init` does not protect against someone editing the same settings file at that very moment, and reformats JSON settings.
-- There is no command to discard a pending candidate, and `prune` judges each language variant separately.
+- `prune` judges each language variant separately.
 
 ## Next
 1. Keep CI green on Linux, macOS and Windows.

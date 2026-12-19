@@ -151,7 +151,7 @@ export type RepoRoot = (cwd: string) => Promise<string>;
 export type CollectChange = (root: string, source: ChangeSource) => Promise<ChangeSet>;
 export type TrackedFiles = (root: string) => Promise<string[]>;
 /** New-side hunks per file, against HEAD (or the empty tree). */
-export type ChangedHunks = (root: string, opts: { staged: boolean; paths?: string[]; revisions?: [string, string?] }) => Promise<Map<string, Hunk[]>>;
+export type ChangedHunks = (root: string, opts: { staged: boolean; paths?: string[]; revisions?: [string, string?]; worktreeDeletes?: Set<string> }) => Promise<Map<string, Hunk[]>>;
 /** Writes index contents of `paths` below `dest`. */
 export type ExportIndex = (root: string, paths: string[], dest: string, commit?: string, listing?: string) => Promise<void>;
 /** Runs git with an argv array and returns stdout; throws ScarlintError on a non-zero exit. */

@@ -1,6 +1,6 @@
 {
   "name": "scarlint",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Turn mistakes made by AI coding agents (Claude Code, Codex, Grok) into verified ast-grep lint rules, checked before every commit.",
   "keywords": [
     "ai",

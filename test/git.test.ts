@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { decodeGitPaths, changedHunks, collectChange, exportIndex, git, repoRoot, trackedFiles } from "../src/git.js";
+import { decodeGitPaths, changedHunks, collectChange, exportIndex, git, hasWorktreeChanges, repoRoot, trackedFiles } from "../src/git.js";
 
 async function repository(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "scarlint git "));
@@ -144,4 +144,37 @@ test("inter-hunk context cannot include unchanged lines", async t => {
   run("add", "-A");
   const hunks = await changedHunks(root, { staged: true });
   assert.deepEqual(hunks.get("a.ts")?.map(h => h.new), [{ start: 1, count: 1 }, { start: 3, count: 1 }]);
+});
+
+test("status ignores submodule changes without running submodule filters", async t => {
+  const { root, run } = await repository(t);
+  const submodule = await repository(t);
+  await writeFile(join(submodule.root, ".gitattributes"), "*.ts filter=marker\n");
+  await writeFile(join(submodule.root, "source.ts"), "before();\n");
+  submodule.run("add", ".");
+  submodule.run("commit", "-qm", "Submodule baseline");
+  run("-c", "protocol.file.allow=always", "submodule", "add", "--", submodule.root, "module");
+  run("commit", "-qm", "Add submodule");
+  run("-C", "module", "config", "filter.marker.clean", "echo ran > filter-ran; cat");
+  await writeFile(join(root, "module", "source.ts"), "bad('changed');\n");
+  assert.equal(await hasWorktreeChanges(root), false);
+  await assert.rejects(lstat(join(root, "module", "filter-ran")), { code: "ENOENT" });
+});
+
+test("check hunks ignore CRLF conversions and learn keeps the full patch", async t => {
+  const { root, run } = await repository(t);
+  await writeFile(join(root, "source.ts"), "bad();\nold();\n");
+  run("add", ".");
+  run("commit", "-qm", "Baseline");
+  await writeFile(join(root, "source.ts"), "bad();\r\nnewer();\r\n");
+  assert.deepEqual((await changedHunks(root, { staged: false })).get("source.ts")?.map(hunk => hunk.new), [{ start: 2, count: 1 }]);
+  run("add", ".");
+  assert.deepEqual((await changedHunks(root, { staged: true })).get("source.ts")?.map(hunk => hunk.new), [{ start: 2, count: 1 }]);
+  const change = await collectChange(root, { kind: "staged" });
+  assert.match(change.diff, /^-bad\(\);\n/m);
+  assert.match(change.diff, /^\+bad\(\);\r\n/m);
+  assert.match(change.diff, /^\+newer\(\);\r\n/m);
+  run("commit", "-qm", "Change source");
+  assert.deepEqual((await changedHunks(root, { staged: false, revisions: ["HEAD~1", "HEAD"] })).get("source.ts")?.map(hunk => hunk.new),
+    [{ start: 2, count: 1 }]);
 });

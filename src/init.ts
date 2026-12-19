@@ -80,17 +80,22 @@ export async function init(root: string, options: InitOptions): Promise<string[]
       if (!data) throw new Error();
       const hooks = object(data.hooks ?? {});
       if (!hooks) throw new Error();
-      const entries = hooks.PostToolUse ?? [];
-      if (!Array.isArray(entries)) throw new Error();
-      const matching = entries.map(object).find((entry) => entry?.matcher === matcher);
-      if (matching && !Array.isArray(matching.hooks)) throw new Error();
-      const commands: unknown[] = matching ? matching.hooks as unknown[] : [];
-      const entry = { type: "command", command };
-      const own = commands.findIndex(item => object(item)?.command === command && object(item)?.type === "command");
-      if (own < 0) {
-        commands.push(entry);
-        if (!matching) entries.push({ matcher, hooks: commands });
-        hooks.PostToolUse = entries;
+      let changed = false;
+      for (const event of ["PostToolUse", "Stop"]) {
+        const entries = hooks[event] ?? [];
+        if (!Array.isArray(entries)) throw new Error();
+        const group = event === "Stop" ? {} : { matcher };
+        const matching = entries.map(object).filter(entry => entry && (event === "Stop" || entry.matcher === matcher));
+        if (matching.some(entry => !Array.isArray(entry?.hooks))) throw new Error();
+        if (matching.some(entry => (entry?.hooks as unknown[]).some(item =>
+          object(item)?.command === command && object(item)?.type === "command"))) continue;
+        const entry = { type: "command", command };
+        if (event === "PostToolUse" && matching.length) (matching[0]?.hooks as unknown[]).push(entry);
+        else entries.push({ ...group, hooks: [entry] });
+        hooks[event] = entries;
+        changed = true;
+      }
+      if (changed) {
         data.hooks = hooks;
         settings.push([file, JSON.stringify(data, null, 2) + "\n"] as const);
       }
@@ -123,7 +128,7 @@ export async function init(root: string, options: InitOptions): Promise<string[]
     messages.push(await createOnce(workflowPath, workflow)
       ? ".github/workflows/scarlint.yml" : "Existing .github/workflows/scarlint.yml left unchanged.");
   }
-  if (options.agents.includes("codex")) messages.push("Trust the Codex hook: open Codex here and run /hooks.");
+  if (messages.includes(".codex/hooks.json")) messages.push("Open Codex and run /hooks to trust the changed hooks again.");
   messages.push("Commit these files so that everyone who clones the repo gets the rules.");
   if (installedHook) messages.push(`Installed on this machine only: ${installedHook}`);
   return messages;

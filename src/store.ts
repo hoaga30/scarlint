@@ -65,12 +65,17 @@ function configDocument(source: string) {
   return document;
 }
 
-export async function scanConfig(root: string): Promise<string> {
+export function scanConfig(root: string): Promise<string>;
+export function scanConfig(root: string, allowMissing: () => Promise<boolean>): Promise<string | undefined>;
+export async function scanConfig(root: string, allowMissing?: () => Promise<boolean>): Promise<string | undefined> {
   const rules = await safePath(root, ".scarlint/rules");
   await safePath(root, ".scarlint/tests");
   const file = await safePath(root, "sgconfig.yml");
   const source = await readOptional(file);
-  if (source === undefined) throw new ScarlintError("Missing sgconfig.yml.", "Run scarlint init.");
+  if (source === undefined) {
+    if (await allowMissing?.()) return;
+    throw new ScarlintError("Missing sgconfig.yml.", "Run scarlint init.");
+  }
   const document = configDocument(source);
   const canonicalRoot = await realpath(root);
   let listsScarlintRules = false;
@@ -82,9 +87,11 @@ export async function scanConfig(root: string): Promise<string> {
       throw new ScarlintError(`sgconfig.yml ${key} must contain directory paths.`);
     }
     for (const dir of dirs) {
-      const canonical = await realpath(resolve(root, dir)).catch(() => {
+      const canonical = await realpath(resolve(root, dir)).catch(async error => {
+        if (missing(error) && await allowMissing?.()) return;
         throw new ScarlintError(`Cannot resolve sgconfig.yml ${key} path ${JSON.stringify(dir)}.`);
       });
+      if (canonical === undefined) continue;
       const path = relative(canonicalRoot, canonical);
       if (isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) {
         throw new ScarlintError(`sgconfig.yml ${key} path ${JSON.stringify(dir)} must resolve inside the repository.`);
@@ -203,18 +210,64 @@ export const saveRule: SaveRule = async (root, accepted, { exactId = false } = {
 
 interface Hit { count: number; last: string }
 
-async function hitState(file: string): Promise<Map<string, Hit>> {
-  const hits = new Map<string, Hit>();
-  try {
-    const state = object(JSON.parse(await readFile(file, "utf8")));
-    if (state?.version !== 1) return hits;
-    for (const [id, raw] of Object.entries(object(state.hits) ?? {})) {
-      const hit = object(raw);
-      if (typeof hit?.count === "number" && Number.isSafeInteger(hit.count) && hit.count >= 0 &&
-        typeof hit.last === "string") hits.set(id, { count: hit.count, last: hit.last });
+async function readState(file: string): Promise<Record<string, unknown>> {
+  const source = (await stateEntry(file))?.isFile() ? await readOptional(file) : undefined;
+  if (source !== undefined) {
+    try {
+      const state = object(JSON.parse(source));
+      if (state?.version === 1) return state;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
     }
-  } catch {
-    // Hit counts are advisory.
+  }
+  return { version: 1 };
+}
+
+function stateEntry(file: string) {
+  return lstat(file).catch(error => { if (!missing(error)) throw error; });
+}
+
+function stopHashes(state: Record<string, unknown>, agent: string): string[] {
+  const hashes = object(state.stopFindings)?.[agent];
+  return Array.isArray(hashes) ? hashes.filter(hash => typeof hash === "string") : [];
+}
+
+async function updateState(file: string, update: (state: Record<string, unknown>) => Record<string, unknown> | undefined) {
+  const entry = await stateEntry(file);
+  if (entry && !entry.isFile()) return;
+  const state = update(await readState(file));
+  if (state) {
+    const latest = await stateEntry(file);
+    if (!latest || latest.isFile()) await atomicWrite(file, JSON.stringify(state) + "\n");
+  }
+}
+
+export async function reportStopFindings(root: string, agent: "claude" | "codex", hashes: string[],
+  report: (pending: string[], written: string[]) => Promise<void>): Promise<void> {
+  const dir = await safePath(root, ".scarlint");
+  const file = join(dir, "state.json");
+  const previous = new Set(stopHashes(await readState(file), agent));
+  const written: string[] = [];
+  try {
+    await report(hashes.filter(hash => !previous.has(hash)), written);
+  } finally {
+    if (written.length) await mkdir(dir, { recursive: true });
+    const current = new Set(hashes);
+    await updateState(file, state => {
+      const last = stopHashes(state, agent);
+      const next = [...new Set([...last.filter(hash => !previous.has(hash) || current.has(hash)), ...written])];
+      if (next.length === last.length && next.every((hash, i) => hash === last[i])) return;
+      return { ...state, stopFindings: { ...object(state.stopFindings), [agent]: next } };
+    });
+  }
+}
+
+function hitsFrom(state: Record<string, unknown>): Map<string, Hit> {
+  const hits = new Map<string, Hit>();
+  for (const [id, raw] of Object.entries(object(state.hits) ?? {})) {
+    const hit = object(raw);
+    if (typeof hit?.count === "number" && Number.isSafeInteger(hit.count) && hit.count >= 0 &&
+      typeof hit.last === "string") hits.set(id, { count: hit.count, last: hit.last });
   }
   return hits;
 }
@@ -224,7 +277,8 @@ function stringOrNull(value: unknown): string | null {
 }
 
 export const listRules: ListRules = async (root) => {
-  const hits = await hitState(await safePath(root, ".scarlint/state.json"));
+  const stateFile = join(await safePath(root, ".scarlint"), "state.json");
+  const hits = hitsFrom(await readState(stateFile).catch(() => ({})));
   const rules = [];
   for (const file of await ruleFiles(root)) {
     for (const doc of await loadDocuments(root, file)) {
@@ -249,11 +303,13 @@ export const recordHits: RecordHits = async (root, findings) => {
   findings = findings.filter(finding => finding.ruleId !== "scarlint-suppression");
   if (!findings.length) return;
   try {
-    const file = await safePath(root, ".scarlint/state.json");
-    const hits = await hitState(file);
+    const file = join(await safePath(root, ".scarlint"), "state.json");
     const last = new Date().toISOString();
-    for (const { ruleId } of findings) hits.set(ruleId, { count: (hits.get(ruleId)?.count ?? 0) + 1, last });
-    await atomicWrite(file, JSON.stringify({ version: 1, hits: Object.fromEntries(hits) }) + "\n");
+    await updateState(file, state => {
+      const hits = hitsFrom(state);
+      for (const { ruleId } of findings) hits.set(ruleId, { count: (hits.get(ruleId)?.count ?? 0) + 1, last });
+      return { ...state, hits: Object.fromEntries(hits) };
+    });
   } catch {
     // Hit counts must never break a check.
   }

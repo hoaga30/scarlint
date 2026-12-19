@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+- Claude Code and Codex check working-tree changes when a turn ends, including shell edits, untracked files, and rule changes. Stop reports only new findings and leaves hit counts alone.
+- `init` adds the Stop hook to existing agent settings. `doctor` detects a missing Stop hook.
+
 ## 0.5.0 (2026-12-19)
 
 The first npm release after 0.1.0. It also contains everything listed under 0.4.0 and 0.2.0.

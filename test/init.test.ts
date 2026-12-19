@@ -26,7 +26,7 @@ test("invalid settings abort before creating layout and repeated init merges onc
   await init(root, options);
   assert.equal(await readFile(file, "utf8"), first);
   assert.equal(JSON.parse(first).other, true);
-  assert.equal(first.match(/scarlint hook codex/g)?.length, 1);
+  assert.equal(first.match(/scarlint hook codex/g)?.length, 2);
 });
 
 test("pre-commit is written once per repo and never into a shared hooks folder", async (t) => {

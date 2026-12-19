@@ -21,7 +21,7 @@ function gitBinary(root: string): string {
   throw new ScarlintError("Git could not be located on PATH.");
 }
 
-async function runGit<T>(root: string, args: string[], input: string | undefined, read: (stdout: Readable) => Promise<T>): Promise<T> {
+async function runGit<T>(root: string, args: string[], input: string | undefined, read: (stdout: Readable) => Promise<T>, allowDifference = false): Promise<T> {
   const child = spawn(gitBinary(root), ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args], {
     cwd: root, shell: false, windowsHide: true, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
   });
@@ -32,7 +32,7 @@ async function runGit<T>(root: string, args: string[], input: string | undefined
   const done = new Promise<void>((resolveGit, reject) => {
     child.on("error", (error) => reject(new ScarlintError(`Could not run git: ${error.message}`)));
     child.on("close", (code) => {
-      if (code === 0 && !inputError) {
+      if ((code === 0 || (allowDifference && code === 1 && !stderr)) && !inputError) {
         resolveGit();
         return;
       }
@@ -55,10 +55,14 @@ export const git: Git = (root, args, input) => runGit(root, args, input, async (
     for await (const chunk of stdout) chunks.push(chunk);
     return decodeGitPaths(Buffer.concat(chunks));
   }
+  return readText(stdout);
+});
+
+async function readText(stdout: Readable): Promise<string> {
   let output = "";
   for await (const chunk of stdout.setEncoding("utf8")) output += chunk;
   return output;
-});
+}
 
 export async function gitBlob(root: string, spec: string): Promise<string> {
   return runGit(root, ["cat-file", "blob", spec], undefined, async stdout => {
@@ -101,6 +105,15 @@ export const trackedFiles: TrackedFiles = async (root) => [
 
 export async function projectFiles(root: string): Promise<string[]> {
   return [...new Set(nulFields(await git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])).map(slash))];
+}
+
+export async function untrackedFiles(root: string): Promise<string[]> {
+  return nulFields(await git(root, ["ls-files", "--others", "--exclude-standard", "-z"])).map(slash);
+}
+
+export async function hasWorktreeChanges(root: string): Promise<boolean> {
+  return !!await git(root, [...await noFilters(root), "status", "--porcelain=v1", "-z",
+    "--ignore-submodules=all", "--untracked-files=normal"]);
 }
 
 async function noFilters(root: string): Promise<string[]> {
@@ -209,11 +222,16 @@ export async function headOrEmptyTree(root: string): Promise<string> {
   return withoutFinalNewline(await git(root, ["hash-object", "-t", "tree", "--stdin"], ""));
 }
 
-export const changedHunks: ChangedHunks = async (root, { staged, paths, revisions: range }) => {
+export async function recreatedHunks(root: string, before: string, after: string): Promise<Hunk[]> {
+  return parseHunks(await runGit(root, ["diff", "--no-index", ...diffOptions.slice(1), ...patchOptions, "--ignore-cr-at-eol", "--", before, after],
+    undefined, readText, true));
+}
+
+export const changedHunks: ChangedHunks = async (root, { staged, paths, revisions: range, worktreeDeletes }) => {
   const result = new Map<string, Hunk[]>();
   if (paths?.length === 0) return result;
   const options = [
-    ...await noFilters(root), "--literal-pathspecs", ...diffOptions, ...(staged ? ["--cached"] : []),
+    ...await noFilters(root), "--literal-pathspecs", ...diffOptions, "--ignore-cr-at-eol", ...(staged ? ["--cached"] : []),
   ];
   const revisions = range ? range.filter((rev): rev is string => rev !== undefined) : [await headOrEmptyTree(root)];
   // A pathspec containing only a rename destination hides the source from Git.
@@ -222,7 +240,11 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths, revision
   const patches: DiffPath[] = [];
   for (const entry of entries) {
     if (!languageOf(entry.path) || (wanted && !wanted.has(entry.path))) continue;
-    if (entry.status.startsWith("R") && !languageOf(entry.oldPath) && languageOf(entry.path)) {
+    if (worktreeDeletes && entry.status === "D") {
+      worktreeDeletes.add(entry.path);
+      continue;
+    }
+    if (entry.status.startsWith("R") && !languageOf(entry.oldPath)) {
       result.set(entry.path, [{ old: { start: 0, count: 0 }, new: { start: 1, count: Number.MAX_SAFE_INTEGER } }]);
       continue;
     }

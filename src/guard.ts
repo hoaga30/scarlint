@@ -61,7 +61,7 @@ function compare(before: State, after: State) {
     return true;
   });
   if (!sameUtilities || utilities.length) warnings.push(guardFinding("sgconfig.yml", "utility rules changed"));
-  if (!equal(before.config.languageGlobs, after.config.languageGlobs) || ["ruleDirs", "utilDirs"].some(key => {
+  if (!after.present || !equal(before.config.languageGlobs, after.config.languageGlobs) || ["ruleDirs", "utilDirs"].some(key => {
     const a = before.config[key], b = after.config[key];
     return Array.isArray(a) && a.some(dir => !Array.isArray(b) || !b.some(next => normalizeDir(next) === normalizeDir(dir)));
   })) warnings.push(guardFinding("sgconfig.yml", "scan settings changed"));
@@ -71,15 +71,15 @@ function compare(before: State, after: State) {
   return { warnings, changes, renames };
 }
 
-export async function ruleChanges(root: string, base: string, head?: string, baseFolder?: string) {
+export async function ruleChanges(root: string, base: string, head?: string, baseFolder?: string, untracked?: string[]) {
   const temp = await mkdtemp(resolve(tmpdir(), "scarlint-guard-"));
   try {
     const warnings: Finding[] = [], stagedWarnings: Finding[] = [], currentWarnings: Finding[] = [];
     const folder = baseFolder ?? resolve(temp, "base");
     const results = await Promise.allSettled([
       state(root, base, warnings, folder),
-      state(root, head, stagedWarnings, resolve(temp, "after")),
-      head ? Promise.resolve(undefined) : state(root, undefined, currentWarnings, root, true),
+      untracked ? Promise.resolve(undefined) : state(root, head, stagedWarnings, resolve(temp, "after")),
+      head ? Promise.resolve(undefined) : state(root, undefined, currentWarnings, root, untracked ? { base, untracked } : true),
     ] as const);
     const [beforeResult, afterResult, workingResult] = results;
     if (beforeResult.status === "rejected") throw beforeResult.reason;
@@ -90,7 +90,7 @@ export async function ruleChanges(root: string, base: string, head?: string, bas
     const { value: working } = workingResult;
     if (!before.present) return { present: false, warnings: [], renames: new Map<string, string[]>(), blocked: new Set<string>() };
     if (before.invalid.size) return { present: false, warnings, renames: new Map<string, string[]>(), blocked: new Set<string>() };
-    const blocked = new Set([...before.blocked, ...after.blocked, ...(working?.blocked ?? [])]);
+    const blocked = new Set([...before.blocked, ...(after?.blocked ?? []), ...(working?.blocked ?? [])]);
     const insensitive = await ignoreCase(root);
     const fold = (value: string) => insensitive ? value.toLowerCase() : value;
     for (const snapshot of [before, after, working].filter(s => s !== undefined)) {
@@ -101,6 +101,11 @@ export async function ruleChanges(root: string, base: string, head?: string, bas
     if (blocked.size) {
       await writeFile(resolve(folder, "sgconfig.yml"), stringify(scanDirectories(before.config, blocked, fold)));
     }
+    if (!after && working) {
+      const current = compare(before, working);
+      return { ...current, present: true, warnings: [...warnings, ...currentWarnings, ...current.warnings], blocked, before, after: working };
+    }
+    if (!after) throw new Error("Missing rule comparison snapshot.");
     const staged = compare(before, after);
     staged.warnings.unshift(...stagedWarnings);
     const current = working ? compare(before, working) : staged;
