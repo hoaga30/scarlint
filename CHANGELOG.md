@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.6.0 (unreleased)
+## 0.6.0 (2026-12-19)
+
+The first npm release after 0.1.0. It also contains everything listed under 0.5.0, 0.4.0 and 0.2.0.
 
 - Claude Code and Codex check working-tree changes when a turn ends, including shell edits, untracked files, and rule changes. Stop reports only new findings and leaves hit counts alone.
 - `init` adds the Stop hook to existing agent settings. `doctor` detects a missing Stop hook.
@@ -14,9 +16,7 @@
 - Document starter language detection, npm's `allowScripts` warning, rule exceptions, and removal in both READMEs.
 - `import` focuses on code conventions, shows reasons for uncheckable conventions, counts other instruction lines where the AI found no code convention, warns at the triage cap, and names failed checks.
 
-## 0.5.0 (2026-12-19)
-
-The first npm release after 0.1.0. It also contains everything listed under 0.4.0 and 0.2.0.
+## 0.5.0 (not published to npm)
 
 - Report removed rules, lowered severity, narrowed scope, changed matchers, utility rules and scan settings, including unstaged rule changes during staged checks. Use `--protect-rules` to make these warnings errors.
 - Check newly added lines against the previous rules and report matches missed by the current rules during staged and since checks.
