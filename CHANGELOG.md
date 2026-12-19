@@ -1,12 +1,14 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-19)
+
+The first npm release after 0.1.0. It also contains everything listed under 0.4.0 and 0.2.0.
 
 - Report removed rules, lowered severity, narrowed scope, changed matchers, utility rules and scan settings, including unstaged rule changes during staged checks. Use `--protect-rules` to make these warnings errors.
 - Check newly added lines against the previous rules and report matches missed by the current rules during staged and since checks.
 - Indent message continuation lines and redact secrets in human-readable findings.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (not published to npm)
 
 - Import automatically saves verified rules with at most 10 existing matches after successful assessment. A final confirmed missing-violation objection becomes a `May miss:` note for generated rules that pass the independent check. False positives, unstated names, contradictory messages and failed assessments queue verified candidates.
 - Retain confirmed false-positive objections across import retries and queue unevaluable fit objections. Use native fit paths, distinguish import I/O failures from refused inputs, and redact match fragments using their source lines.
@@ -16,7 +18,7 @@
 - Avoid full-text discovery scans during verification; redact URL passwords.
 - Add `scarlint import` to triage instruction files and create verified rules, with a plan and review for existing matches.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (not published to npm)
 
 - Add check --since <rev> and use it in generated CI workflows to check newly added lines.
 
