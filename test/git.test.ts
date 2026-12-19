@@ -178,3 +178,90 @@ test("check hunks ignore CRLF conversions and learn keeps the full patch", async
   assert.deepEqual((await changedHunks(root, { staged: false, revisions: ["HEAD~1", "HEAD"] })).get("source.ts")?.map(hunk => hunk.new),
     [{ start: 2, count: 1 }]);
 });
+
+test("batched hunks match individual diffs across Git path and patch formats", async t => {
+  const { root, run } = await repository(t);
+  const odd = ["- space [x].ts", "caf\u00e9.ts", ...(process.platform === "win32" ? [] : [':quote".ts'])];
+  const before = "one\ntwo\nthree\nfour\nfive\nsix\n";
+  const paths = [...odd, "rename.ts", "copy.ts", "mode.ts", "delete.ts", "type.ts", "link.ts", "binary.ts", "crlf.ts"];
+  for (const path of paths) await writeFile(join(root, path), `${path}\n${before}`);
+  run("--literal-pathspecs", "add", "--", ...paths);
+  const blob = run("rev-parse", ":link.ts");
+  run("update-index", "--cacheinfo", `120000,${blob},link.ts`);
+  const compare = async (revisions?: [string, string?]) => {
+    const options = revisions ? { staged: false, revisions } : { staged: true };
+    const batch = await changedHunks(root, options);
+    assert.ok(batch.size > 1);
+    for (const [path, hunks] of batch) {
+      assert.deepEqual(await changedHunks(root, { ...options, paths: [path] }), new Map([[path, hunks]]));
+    }
+    return batch;
+  };
+  await compare(); // Unborn repository.
+  run("commit", "-qm", "Baseline");
+  const head = run("rev-parse", "HEAD");
+  for (const path of odd) await writeFile(join(root, path), `${path}\ndiff --git fake\n${before}`);
+  await rename(join(root, "rename.ts"), join(root, "renamed.ts"));
+  await writeFile(join(root, "renamed.ts"), `rename.ts\n${before.replace("three", "updated")}`);
+  await writeFile(join(root, "copied.ts"), `copy.ts\n${before}`);
+  await writeFile(join(root, "copy.ts"), `copy.ts\n${before.replace("six", "changed")}`);
+  await rm(join(root, "delete.ts"));
+  await writeFile(join(root, "binary.ts"), Buffer.from([0, 255, 10, 128]));
+  await writeFile(join(root, "crlf.ts"), `crlf.ts\r\n${before.replace(/\n/g, "\r\n").replace("six", "changed")}`);
+  run("--literal-pathspecs", "add", "--", ...odd, "renamed.ts", "rename.ts", "copied.ts", "copy.ts", "delete.ts", "binary.ts", "crlf.ts");
+  run("update-index", "--chmod=+x", "mode.ts");
+  run("update-index", "--cacheinfo", `120000,${blob},type.ts`);
+  run("update-index", "--cacheinfo", `120000,${run("rev-parse", ":copy.ts")},link.ts`);
+  run("update-index", "--add", "--cacheinfo", `160000,${head},module.ts`);
+  run("config", "diff.renames", "copies");
+  for (const quote of ["true", "false"]) {
+    run("config", "core.quotePath", quote);
+    await compare();
+    // Exercise the normal batch even when the full set requires fallback.
+    const batch = await changedHunks(root, { staged: true, paths: odd });
+    for (const path of odd) assert.deepEqual(batch.get(path), (await changedHunks(root, { staged: true, paths: [path] })).get(path));
+  }
+  run("commit", "-qm", "Changes");
+  await compare([head, "HEAD"]);
+});
+
+test("batch falls back when a raw entry has no patch", async t => {
+  const { root, run } = await repository(t);
+  await writeFile(join(root, "a.ts"), "one\n");
+  await writeFile(join(root, "b.ts"), "two\n");
+  run("add", ".");
+  run("commit", "-qm", "Baseline");
+  await writeFile(join(root, "a.ts"), "one\r\n");
+  await writeFile(join(root, "b.ts"), "three\n");
+  run("add", ".");
+  const batch = await changedHunks(root, { staged: true });
+  assert.ok(!(batch.get("a.ts") ?? []).some(hunk => hunk.new.count > 0));
+  assert.deepEqual(batch.get("b.ts"), [{ old: { start: 1, count: 1 }, new: { start: 1, count: 1 } }]);
+  // A type change necessarily requires the per-file path, independently of
+  // whether this Git version emits a header for the CRLF-only change.
+  run("update-index", "--cacheinfo", `120000,${run("rev-parse", ":a.ts")},a.ts`);
+  const typeChange = await changedHunks(root, { staged: true });
+  for (const path of ["a.ts", "b.ts"]) {
+    assert.deepEqual(typeChange.get(path), (await changedHunks(root, { staged: true, paths: [path] })).get(path));
+  }
+});
+
+test("batch splits when a deleted file path also selects new descendants", async t => {
+  const { root, run } = await repository(t);
+  await writeFile(join(root, "a.ts"), "one\n");
+  await writeFile(join(root, "b.ts"), "two\n");
+  run("add", ".");
+  run("commit", "-qm", "Baseline");
+  await rm(join(root, "a.ts"));
+  await mkdir(join(root, "a.ts"));
+  await writeFile(join(root, "a.ts", "child.ts"), "different\n");
+  await writeFile(join(root, "b.ts"), "three\n");
+  run("add", ".");
+  const options = { staged: true };
+  const batch = await changedHunks(root, { ...options, paths: ["a.ts", "b.ts"] });
+  for (const path of ["a.ts", "b.ts"]) {
+    const single = await changedHunks(root, { ...options, paths: [path] });
+    assert.ok(single.has(path));
+    assert.deepEqual(batch.get(path), single.get(path));
+  }
+});

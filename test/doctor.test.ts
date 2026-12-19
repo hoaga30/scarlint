@@ -18,15 +18,25 @@ async function project(t: TestContext, preCommit = true, rules = true) {
 }
 
 async function diagnose(t: TestContext, root: string) {
-  const before = (await readdir(tmpdir())).filter(name => name.startsWith("scarlint-doctor-"));
+  const temp = await mkdtemp(join(tmpdir(), "scarlint-doctor-test-"));
+  const keys = ["TMPDIR", "TEMP", "TMP"];
+  const previous = keys.map(key => process.env[key]);
+  const before = (await readdir(temp)).filter(name => name.startsWith("scarlint-doctor-"));
   const lines: string[] = [];
   const log = t.mock.method(console, "log", (line: string) => lines.push(line));
   try {
+    for (const key of keys) process.env[key] = temp;
     const code = await doctor(root);
     assert.deepEqual((await readdir(tmpdir())).filter(name => name.startsWith("scarlint-doctor-")).sort(), before.sort());
     return { code, output: lines.join("\n") };
   } finally {
     log.mock.restore();
+    for (const [index, key] of keys.entries()) {
+      const value = previous[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(temp, { recursive: true, force: true });
   }
 }
 
