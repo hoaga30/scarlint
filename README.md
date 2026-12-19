@@ -125,6 +125,8 @@ If you already set up agent hooks, rerun the same `init` command to add Stop. In
 
 Run `npx scarlint import` to find instructions such as `CLAUDE.md` and `AGENTS.md`. To use one file, run `npx scarlint import AGENTS.md`. The command shows which instructions can become rules, which already have coverage, and which cannot be checked. Review the proposals. Your instruction files stay as they are.
 
+Import explains conventions that cannot be checked and counts other instruction lines where the AI found no code convention. Use `--verbose` to list them all. If the AI reaches its 40-item cap, import a smaller file or run import again after saving.
+
 ## Keep the rule set small
 
 - Run `npx scarlint list` to see hit counts from staged checks and edit hooks on this machine. A count goes up each time the rule reports a finding.

@@ -33,7 +33,7 @@ test("user guides cover starter setup, rule exceptions, and removal", async () =
   assert.match(reference, /remove <id\.\.\.>[^\n]*changed or deleted file/);
   assert.match(reference, /prune \[--days[^\n]*age limit[^\n]*deleted or changed files/);
   assert.match(reference, /doctor[^\n]*language variants[^\n]*proposals waiting for review/);
-  assert.match(reference, /Import lists each instruction sentence[^\n]*--verbose[^\n]*failed check/);
+  assert.match(reference, /Import focuses triage on code conventions[^\n]*reasons[^\n]*other lines[^\n]*AI found no code convention[^\n]*--verbose[^\n]*failed check/);
   const release = (await readFile("CHANGELOG.md", "utf8")).split(/^## 0\.5\.0/m)[0]!;
-  assert.match(release, /import[^\n]*every sentence[^\n]*reasons[^\n]*failed checks/);
+  assert.match(release, /import[^\n]*reasons[^\n]*other instruction lines[^\n]*AI found no code convention[^\n]*failed checks/);
 });

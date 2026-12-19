@@ -25,25 +25,23 @@ test("triage validates all verdicts and evidence", () => {
   assert.equal(result.dropped, 3);
 });
 
-test("import accounts for non-code and omitted instructions and skipped lines", async (t) => {
+test("import counts untouched paragraphs and skips Markdown structure", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "scarlint inventory "));
   t.after(() => rm(root, { recursive: true, force: true }));
   await git(root, ["init"]);
-  const lines = ["# Rules", "- Write commit messages in English.", "- Run tests before commit. Keep functions small.", "```ts", "bad();", "```"];
+  const lines = ["---", "description: Rules", "---", "# Rules", "- Write commit messages in English.", "  Use the team format.", "- Run tests before commit. Keep functions small.", "  More context.", "<!-- hidden", "comment -->", "~~~ts", "bad();", "~~~", "| --- | --- |", "", "- Build locally."];
   await writeFile(join(root, "AGENTS.md"), lines.join("\n"));
   const output: string[] = [];
   t.mock.method(console, "log", (line: string) => output.push(line));
-  const opts = { root, cwd: root, paths: [], yes: false, verbose: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
+  const opts = { root, cwd: root, paths: [], yes: false, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
   const agent = fake(() => reply([
-    { ...entry(2, "not_about_code"), quote: "Write commit messages in English." },
-    { ...entry(3, "not_checkable"), quote: "Keep functions small.", reason: "Size requires judgment." },
+    { ...entry(7, "not_checkable"), quote: "Keep functions small.", reason: "Size\n requires judgment." },
+    { ...entry(16, "starter"), quote: "Build locally." },
   ]));
   assert.equal(await importRules(opts, { agent }), 0);
-  assert.ok(output.includes("AGENTS.md:2  Write commit messages in English."));
-  assert.ok(output.includes("AGENTS.md:3  Run tests before commit."));
-  assert.ok(output.includes("AGENTS.md:3  Keep functions small."));
-  assert.ok(output.includes("3 sentences: 0 rule, 0 starter, 0 covered, 1 not checkable, 1 not about code, 1 not classified."));
-  assert.ok(output.includes("4 lines skipped."));
+  assert.ok(output.includes("The AI found no code convention in 1 other line."));
+  assert.ok(output.includes("AGENTS.md:5  - Write commit messages in English. Use the team format."));
+  assert.ok(output.includes("  | Size requires judgment."));
 });
 
 test("import rejection names the failed verification check", async (t) => {
@@ -130,7 +128,7 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.equal(output[1], "  | Avoid bad calls in every file");
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
-  assert.equal(output[4], `AGENTS.md:3  ${longQuote}`);
+  assert.match(output[4]!, /clear\.\.\.$/);
   assert.ok(output.includes("2 rules to create, up to 8 AI calls."));
   assert.ok(output.includes("  | Convention"));
   assert.ok(!output.some((line) => line.includes("dropped")));

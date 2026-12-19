@@ -127,6 +127,8 @@ Nếu đã thiết lập hook cho trợ lý, chạy lại lệnh `init` trên đ
 
 Chạy `npx scarlint import` để tìm các tệp hướng dẫn như `CLAUDE.md` và `AGENTS.md`. Nếu chỉ muốn đọc một tệp, chạy `npx scarlint import AGENTS.md`. Lệnh cho biết mục nào có thể viết thành quy tắc, mục nào đã có quy tắc và mục nào nằm ngoài khả năng kiểm tra. Hãy xem lại các quy tắc được đề xuất.
 
+Lệnh giải thích các quy ước không thể kiểm tra và đếm các dòng hướng dẫn còn lại mà AI không tìm thấy quy ước viết mã. Dùng `--verbose` để liệt kê tất cả. Nếu AI trả về đủ 40 mục, hãy nhập một tệp nhỏ hơn hoặc chạy lại sau khi lưu quy tắc.
+
 ## Giữ bộ quy tắc gọn
 
 - Chạy `npx scarlint list` để xem mỗi quy tắc đã báo bao nhiêu lần trên máy này. scarlint đếm từng lần báo khi kiểm tra các dòng đã stage hoặc khi hook kiểm tra phần mã trợ lý vừa sửa.

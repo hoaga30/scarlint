@@ -131,7 +131,7 @@ Run `npx scarlint import` to find repository instruction files, or specify files
 npx scarlint import AGENTS.md --yes
 ```
 
-Import lists each instruction sentence. Use `--verbose` to see the reasons behind the triage decisions. When a check fails, import names the failed check.
+Import focuses triage on code conventions and shows reasons for conventions that cannot be checked. It counts other lines where the AI found no code convention locally, grouping wrapped paragraphs and list items, and lists them when there are at most five or with `--verbose`. If the reply reaches 40 items, import suggests a smaller file or another run after saving. When a check fails, import names the failed check.
 
 With `--yes`, import automatically saves verified rules with at most 10 existing matches when assessment succeeds. For generated rules that pass the independent check, a remaining `misses_violation` objection on the final attempt is displayed as a `May miss:` note and allows saving. Earlier objections are fed back for another attempt. False positives (`flags_allowed`), unstated names, contradictory messages, failed independent checks and failed or invalid fit replies put verified candidates in the review queue. Starter rules with sustained fit objections also queue. Broken or cyclic default symlinks are skipped with a message. Explicit symlinks, `sgconfig.yml` and files under `.scarlint/` are refused as instruction files.
 

@@ -11,7 +11,7 @@
 - `doctor` counts rules and variants, reports proposals waiting for review, and explains the sample violation and commit protection.
 - Clarify `accept`, `learn`, `check --since`, and `prune` help.
 - Document starter language detection, npm's `allowScripts` warning, rule exceptions, and removal in both READMEs.
-- `import` lists every sentence, shows triage reasons with `--verbose`, and names failed checks.
+- `import` focuses on code conventions, shows reasons for uncheckable conventions, counts other instruction lines where the AI found no code convention, warns at the triage cap, and names failed checks.
 
 ## 0.5.0 (2026-12-19)
 

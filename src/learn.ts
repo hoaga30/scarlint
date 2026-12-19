@@ -68,7 +68,8 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
         result.accepted.notes.push(...failures);
       } else failures = result.failures;
     }
-    log(`Attempt ${attempt + 1} rejected: ${failures.map(safe).join("; ")}`);
+    const reason = failures.map(safe).join("; ").replace(/\s+/g, " ").trim();
+    log(`Attempt ${attempt + 1} rejected: ${reason.length > 300 ? reason.slice(0, 300) + "..." : reason}`);
     previous = { reply: reply ? JSON.stringify(reply, (_, value) => typeof value === "string" ? safe(value) : value) : safe(raw.replace(/\\(["'`])/g, "$1")), failures: failures.map(safe) };
   }
   return lastVerified ?? { kind: "failed", failures };
