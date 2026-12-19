@@ -68,7 +68,7 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
         result.accepted.notes.push(...failures);
       } else failures = result.failures;
     }
-    log(`Attempt ${attempt + 1} rejected by ${failures.length === 1 ? "1 check" : `${failures.length} checks`}.`);
+    log(`Attempt ${attempt + 1} rejected: ${failures.map(safe).join("; ")}`);
     previous = { reply: reply ? JSON.stringify(reply, (_, value) => typeof value === "string" ? safe(value) : value) : safe(raw.replace(/\\(["'`])/g, "$1")), failures: failures.map(safe) };
   }
   return lastVerified ?? { kind: "failed", failures };

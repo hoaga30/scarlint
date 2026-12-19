@@ -12,7 +12,7 @@ import { redact } from "./redact.js";
 import { ask, quoteReviewText, review, sanitizeTerminal } from "./review.js";
 import { starterRules } from "./starter.js";
 import { listRules, missing, safePath } from "./store.js";
-import { cleanSentence, fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, triagePrompt, type InstructionFile, type Item } from "./triage.js";
+import { cleanSentence, fitPrompt, parseFit, independentPrompt, parseIndependent, parseTriage, sentenceGroups, triagePrompt, type InstructionFile, type Item } from "./triage.js";
 import { ScarlintError, type AcceptedCandidate, type Agent, type LearnOptions, type LearnResult } from "./types.js";
 
 async function unresolvedLink(root: string, file: string): Promise<boolean> {
@@ -184,7 +184,7 @@ async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promis
   return { kind: "accepted", accepted: result.accepted };
 }
 
-async function planImport(opts: ImportOptions, agent: Agent, files: InstructionFile[], handled: Map<string, string>) {
+async function planImport(opts: ImportOptions, agent: Agent, files: InstructionFile[], handled: Map<string, string>, previouslyHandled: number) {
 
   const installed = (await listRules(opts.root)).map(({ id, message, language }) => ({
     id, message: redact(message).text, languages: [language],
@@ -224,7 +224,8 @@ async function planImport(opts: ImportOptions, agent: Agent, files: InstructionF
     planned.add(item.id!);
     return true;
   });
-  return { items, dropped, covered, todo };
+  const inventory = sentenceGroups(files, plan!.items);
+  return { items, dropped, covered, todo, ...inventory, previouslyHandled };
 }
 
 type Plan = Awaited<ReturnType<typeof planImport>>;
@@ -236,22 +237,30 @@ function location(item: Item): string {
   return `${item.file}:${item.line}  ${quote}`;
 }
 
-function printPlan({ items, dropped, todo }: Plan, verbose: boolean): void {
-  for (const item of items.filter((item) => item.verdict === "rule")) {
-    log(location(item));
-    console.log(quoteReviewText(item.description!));
-    if (verbose) console.log(quoteReviewText(item.reason));
+function printPlan({ items, groups, skipped, dropped, todo, previouslyHandled }: Plan, verbose: boolean): void {
+  const categories = ["rule", "starter", "covered", "not_checkable", "not_about_code", "unclassified"] as const;
+  const active = groups.filter(group => group.some(item => item.verdict === "unclassified" || items.some(original => original.file === item.file && original.line === item.line && original.sentence === item.sentence)));
+  const counts = categories.map(verdict => active.filter(group => categories.find(category => group.some(item => item.verdict === category)) === verdict));
+  for (const [index, verdict] of categories.entries()) {
+    const selected = counts[index]!;
+    if (verdict === "not_checkable") log(`${selected.length} sentence${selected.length === 1 ? "" : "s"} cannot be checked by syntax`);
+    if (verdict === "not_about_code") log(`${selected.length} sentences not about code in this repository's source files`);
+    if (verdict === "unclassified") log(`${selected.length} sentences not classified`);
+    for (const group of selected) {
+      const first = group[0]!;
+      log(`${first.file}:${first.line}  ${first.quote}${first.id ? `  [${first.verdict}: ${first.id}]` : ""}`);
+      for (const item of group) {
+        if (item.description) console.log(quoteReviewText(item.description));
+        if (item.id && item !== first) log(`  [${item.verdict}: ${item.id}]`);
+        if (item.verdict === "not_checkable" || item.verdict === "not_about_code" || item.verdict === "unclassified") {
+          console.log(quoteReviewText(item.reason.replace(/\s+/g, " ").trim()));
+        } else if (verbose) console.log(quoteReviewText(item.reason));
+      }
+    }
   }
-  for (const item of items.filter((item) => item.verdict === "starter" || item.verdict === "covered")) {
-    log(`${location(item)}  [${item.verdict}: ${item.id}]`);
-    if (verbose) console.log(quoteReviewText(item.reason));
-  }
-  const unchecked = items.filter((item) => item.verdict === "not_checkable");
-  log(`${unchecked.length} sentence${unchecked.length === 1 ? "" : "s"} cannot be checked by syntax`);
-  for (const item of unchecked) {
-    log(location(item));
-    if (verbose) console.log(quoteReviewText(item.reason));
-  }
+  const handled = previouslyHandled + groups.length - active.length;
+  log(`${active.length + handled} sentences: ${counts[0]!.length} rule, ${counts[1]!.length} starter, ${counts[2]!.length} covered, ${counts[3]!.length} not checkable, ${counts[4]!.length} not about code, ${counts[5]!.length} not classified${handled ? `, ${handled} previously handled` : ""}.`);
+  if (verbose) log(`${skipped - previouslyHandled} lines skipped.`);
   if (dropped) log(`${dropped} invalid or duplicate items dropped.`);
   const calls = todo.reduce((total, item) => total + (item.verdict === "rule" ? 7 : 1), 0);
   log(`${todo.length} rule${todo.length === 1 ? "" : "s"} to create, up to ${calls} AI call${calls === 1 ? "" : "s"}.`);
@@ -320,6 +329,7 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
 export async function importRules(opts: ImportOptions, deps?: { agent?: Agent }): Promise<number> {
   const files = await readInstructions(opts.root, opts.cwd, opts.paths);
   const handled = new Map<string, string>();
+  let previouslyHandled = 0;
   if (!opts.again) {
     for (const entry of await decisions(opts.root)) handled.set(sentenceKey(entry), "discarded earlier");
     for (const id of await pendingIds(opts.root)) {
@@ -332,15 +342,20 @@ export async function importRules(opts: ImportOptions, deps?: { agent?: Agent })
         const heading = file.lines.slice(0, index).reverse().find(text => /^\s*#{1,6}\s+/.test(text));
         const status = handled.get(sentenceKey({ file: file.file, heading: heading ?? "", sentence }));
         if (!status) return line;
+        previouslyHandled++;
         log(`${file.file}:${index + 1} [${status}]`);
         console.log(quoteReviewText(line));
         return "";
       });
     }
-    if (files.every(file => file.lines.every(line => !line.trim()))) return 0;
+    if (files.every(file => file.lines.every(line => !line.trim()))) {
+      log(`${previouslyHandled} sentences previously handled.`);
+      if (opts.verbose) log(`${files.reduce((total, file) => total + file.lines.length, 0) - previouslyHandled} lines skipped.`);
+      return 0;
+    }
   }
   const agent = deps?.agent ?? await resolveAgent(opts.agent, opts.timeoutMs);
-  const plan = await planImport(opts, agent, files, handled);
+  const plan = await planImport(opts, agent, files, handled, previouslyHandled);
   printPlan(plan, opts.verbose ?? false);
   if (!plan.todo.length) return 0;
   if (!opts.yes) {

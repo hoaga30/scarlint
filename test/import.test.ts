@@ -25,6 +25,42 @@ test("triage validates all verdicts and evidence", () => {
   assert.equal(result.dropped, 3);
 });
 
+test("import accounts for non-code and omitted instructions and skipped lines", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint inventory "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  const lines = ["# Rules", "- Write commit messages in English.", "- Run tests before commit. Keep functions small.", "```ts", "bad();", "```"];
+  await writeFile(join(root, "AGENTS.md"), lines.join("\n"));
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  const opts = { root, cwd: root, paths: [], yes: false, verbose: true, agent: "custom" as const, timeoutMs: 1000, created: "2026-01-01" };
+  const agent = fake(() => reply([
+    { ...entry(2, "not_about_code"), quote: "Write commit messages in English." },
+    { ...entry(3, "not_checkable"), quote: "Keep functions small.", reason: "Size requires judgment." },
+  ]));
+  assert.equal(await importRules(opts, { agent }), 0);
+  assert.ok(output.includes("AGENTS.md:2  Write commit messages in English."));
+  assert.ok(output.includes("AGENTS.md:3  Run tests before commit."));
+  assert.ok(output.includes("AGENTS.md:3  Keep functions small."));
+  assert.ok(output.includes("3 sentences: 0 rule, 0 starter, 0 covered, 1 not checkable, 1 not about code, 1 not classified."));
+  assert.ok(output.includes("4 lines skipped."));
+});
+
+test("import rejection names the failed verification check", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "scarlint rejection "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await git(root, ["init"]);
+  await writeFile(join(root, "AGENTS.md"), "Avoid bad calls");
+  await writeFile(join(root, "source.ts"), "good();");
+  const output: string[] = [];
+  t.mock.method(console, "log", (line: string) => output.push(line));
+  const invalid = JSON.parse(candidate);
+  invalid.candidate.examples.valid = ["good();", "const valid = bad();"];
+  const agent = fake(prompt => prompt.includes("_BEGIN_FILES>>>") ? reply([rule]) : JSON.stringify(invalid));
+  await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent });
+  assert.ok(output.some(line => /Attempt 1 rejected:.*expected no finding/i.test(line)));
+});
+
 test("import retries triage, guards data, plans without yes, saves and queues with yes, isolates failures", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "scarlint import "));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -94,9 +130,10 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.equal(output[1], "  | Avoid bad calls in every file");
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
-  assert.match(output[4]!, /clear\.\.\.$/);
+  assert.equal(output[4], `AGENTS.md:3  ${longQuote}`);
   assert.ok(output.includes("2 rules to create, up to 8 AI calls."));
-  assert.ok(!output.some((line) => line.includes("Convention") || line.includes("dropped")));
+  assert.ok(output.includes("  | Convention"));
+  assert.ok(!output.some((line) => line.includes("dropped")));
   output.length = 0;
   assert.equal(await importRules({ ...opts, verbose: true }, { agent }), 0);
   assert.ok(output.includes("  | Convention"));
