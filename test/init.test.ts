@@ -23,10 +23,15 @@ test("invalid settings abort before creating layout and repeated init merges onc
   assert.ok(workflow.includes('run: npx --no-install scarlint check --since "$BASE_SHA"'));
   assert.ok(workflow.includes('BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}'));
   const first = await readFile(file, "utf8");
-  await init(root, options);
+  assert.deepEqual(await init(root, options), ["Already set up. No files changed."]);
   assert.equal(await readFile(file, "utf8"), first);
   assert.equal(JSON.parse(first).other, true);
   assert.equal(first.match(/scarlint hook codex/g)?.length, 2);
+  await rm(join(root, ".scarlint/rules/.gitkeep"));
+  assert.deepEqual(await init(root, options), [
+    ".scarlint/rules/.gitkeep",
+    "Commit these files so that everyone who clones the repo gets the rules.",
+  ]);
 });
 
 test("pre-commit is written once per repo and never into a shared hooks folder", async (t) => {
@@ -41,15 +46,16 @@ test("pre-commit is written once per repo and never into a shared hooks folder",
   const defaultOutput = await init(root, options);
   assert.ok(!defaultOutput.includes(".git/hooks/pre-commit"));
   assert.match(defaultOutput.at(-1) ?? "", /Installed on this machine only: .*pre-commit/);
+  assert.deepEqual(await init(root, options), ["Already set up. No files changed."]);
   await git(root, ["config", "core.hooksPath", shared]);
   assert.match((await init(root, options)).join("\n"), /shared hooks folder/);
   await assert.rejects(readFile(join(shared, "pre-commit")), { code: "ENOENT" });
 
   await git(root, ["config", "core.hooksPath", ".githooks"]);
-  await init(root, options);
+  assert.match((await init(root, options)).join("\n"), /Installed on this machine only: .*pre-commit/);
   const hook = join(root, ".githooks", "pre-commit");
   assert.match(await readFile(hook, "utf8"), /scarlint check --staged/);
-  assert.doesNotMatch((await init(root, options)).join("\n"), /Existing pre-commit hook/);
+  assert.deepEqual(await init(root, options), ["Already set up. No files changed."]);
   await writeFile(hook, "mine");
   assert.match((await init(root, options)).join("\n"), /Existing pre-commit hook/);
   assert.equal(await readFile(hook, "utf8"), "mine");
