@@ -50,7 +50,7 @@ Starter rules cost nothing and make no AI calls. Later, `learn` and `import` use
    npm install -D scarlint
    ```
 
-   npm may warn that the install script for `@ast-grep/cli` did not run. No approval is needed. scarlint works without that script.
+   npm may say the install script for `@ast-grep/cli` is "not yet covered by allowScripts". No approval is needed. scarlint works without that script.
 
 2. **Set up the check.** Run `npx scarlint init`. In a fresh repo with the default hooks folder, look for:
 
@@ -63,21 +63,21 @@ Starter rules cost nothing and make no AI calls. Later, `learn` and `import` use
 
    Git now runs scarlint before each commit on this machine.
 
-3. **Add starter rules.** In your editor, create and save `scarlint-demo.ts` in the scratch repo.
+3. **Add starter rules.** `add --all` uses the languages of files already in your project. If you are starting with an empty project, create and save `scarlint-demo.ts` for this walkthrough.
 
    ```ts
    const ready = true;
    ```
 
-   Run this command to add starter rules for the TypeScript file.
+   Run this command to add starter rules for the detected languages.
 
    ```sh
    npx scarlint add --all
    ```
 
-   Look for `added no-ts-suppress` among the rule names and `Rules saved in .scarlint/rules.` at the end. The rule for step 4 is ready.
+   For the TypeScript walkthrough, look for `added no-ts-suppress` among the rule names and `Rules saved in .scarlint/rules.` at the end. If your project uses another language, choose an installed rule from `npx scarlint list` and try a line that violates it in an existing file.
 
-4. **Add one bad line.** Edit `scarlint-demo.ts` so it looks like this, then save it.
+4. **Add one bad line.** Put the comment below above a line in your demo or an existing TypeScript file, then save it.
 
    ```ts
    // @ts-ignore
@@ -102,7 +102,7 @@ Starter rules cost nothing and make no AI calls. Later, `learn` and `import` use
 
    Read the first line as file, line, column, severity, and rule ID. The next line tells you what the rule expects.
 
-6. **Fix it and commit again.** Remove the comment in your editor and save the file. Stage the fixed file and try the commit again.
+6. **Fix it and commit again.** Remove the comment in your editor and save the file. Stage the fixed file and try the commit again. Substitute the path you edited if you used an existing file.
 
    ```sh
    git add scarlint-demo.ts
@@ -128,9 +128,11 @@ Run `npx scarlint import` to find instructions such as `CLAUDE.md` and `AGENTS.m
 ## Keep the rule set small
 
 - Run `npx scarlint list` to see hit counts from staged checks and edit hooks on this machine. A count goes up each time the rule reports a finding.
+- Run `npx scarlint remove <id>` to delete a saved rule, its language variants, and their tests. Commit the change to share it with your team.
 - Run `npx scarlint prune` to preview rules eligible for removal. Run `npx scarlint prune --apply` to review and remove them.
 - Run `npx scarlint pending` to see proposals waiting for review, `npx scarlint review` to go through them, or `npx scarlint discard <id>` to drop one.
 - `learn` rejects a proposal with more than 10 existing matches outside the change. `add --all` skips a starter rule above that limit. Narrow a rule before you keep it if it catches code you want to allow.
+- To exempt a file from one rule, add its path to `ignores` in that rule's YAML. Use `files` in the rule to limit it to specific paths or globs. To allow one line, put `// ast-grep-ignore: rule-id -- reason` immediately above it, using the matching rule ID and explaining why the exception is needed.
 
 ## What it cannot do
 

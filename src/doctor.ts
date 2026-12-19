@@ -10,7 +10,7 @@ import { git, repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { preCommitPath } from "./init.js";
 import { sanitizeTerminal } from "./review.js";
-import { listRules, object, readOptional, safePath, scanConfig } from "./store.js";
+import { isLanguageVariant, listRules, object, readOptional, safePath, scanConfig } from "./store.js";
 
 interface Result {
   status: "ok" | "problem" | "skipped";
@@ -42,9 +42,11 @@ async function checkConfig(root: string): Promise<Result> {
 }
 
 async function checkRules(root: string): Promise<Result> {
-  const count = (await listRules(root)).length;
-  return count ? { status: "ok", detail: `${count} rules` }
-    : problem("no rules installed", "npx scarlint add --all");
+  const rules = await listRules(root);
+  if (!rules.length) return problem("no rules installed", "npx scarlint add --all");
+  const count = rules.filter(rule => !rules.some(base => isLanguageVariant(rule, base))).length;
+  const variants = count < rules.length ? ` (${rules.length} with language variants)` : "";
+  return { status: "ok", detail: `${count} rule${count === 1 ? "" : "s"}${variants}` };
 }
 
 async function checkRuleTests(root: string): Promise<Result> {
@@ -128,7 +130,7 @@ async function checkCanary(root: string): Promise<Result> {
       if (!findings.some(f => f.ruleId === rule.id)) missed.push("commit check");
       if (code !== 2 || !reports.some(message => message.split("\n")[0]?.endsWith(`  ${rule.id}`))) missed.push("edit hook");
       return missed.length ? problem(`${rule.id} missed by ${missed.join(" and ")}`, fix)
-        : { status: "ok", detail: rule.id };
+        : { status: "ok", detail: `a sample violation of ${rule.id} was caught by the commit check and edit hook` };
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
@@ -161,8 +163,11 @@ export async function doctor(cwd: string): Promise<number> {
   const preCommit = await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
   await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
   await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
-  console.log(`Waiting candidates: ${await pendingIds(root).then(ids => ids.length).catch(() => "unavailable")}`);
-  await item("Canary", "npx scarlint test", () => checkCanary(root), tests);
-  console.log(sanitizeTerminal(problems ? `${problems} problem${problems === 1 ? "" : "s"}` : preCommit.detail?.includes("custom hook, not run by doctor") ? "checks passed" : "protected"));
+  console.log(`Proposals waiting for review: ${await pendingIds(root).then(ids => ids.length).catch(() => "unavailable")}`);
+  await item("Sample violation", "npx scarlint test", () => checkCanary(root), tests);
+  console.log(problems ? `${problems} problem${problems === 1 ? "" : "s"}`
+    : preCommit.detail?.includes("custom hook, not run by doctor")
+      ? "Scarlint checks passed. The custom pre-commit hook contains the commit check."
+      : "This project is protected: commits are checked.");
   return problems ? 1 : 0;
 }

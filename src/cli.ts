@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { discard } from "./queue.js";
+import { discard, pendingIds } from "./queue.js";
 import { readFile, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -10,7 +10,7 @@ import { check, formatFinding, inside, isRuleChangeFinding } from "./check.js";
 import { repoRoot } from "./git.js";
 import { hook } from "./hook.js";
 import { init } from "./init.js";
-import { prune } from "./prune.js";
+import { defaultPruneDays, prune, removeRules } from "./prune.js";
 import { redact } from "./redact.js";
 import { acceptMany, listPending, reviewQueue, review, sanitizeTerminal } from "./review.js";
 import { listRules, scanConfig } from "./store.js";
@@ -21,7 +21,8 @@ const str = { type: "string" } as const;
 const commands = {
   learn: {
     syntax: 'learn [description] [--commit <rev> | --staged | --worktree | --no-diff] [--agent <name>] [--timeout <seconds>] [--yes] [--allow-existing]',
-    example: 'learn "Avoid unchecked JSON input" --staged',
+    example: "learn",
+    detail: "With no options, learn uses your uncommitted fix, or the last commit if there are no uncommitted changes.",
     options: { commit: str, staged: bool, worktree: bool, "no-diff": bool, agent: str, timeout: str, yes: bool, "allow-existing": bool },
   },
   import: { syntax: "import [file...] [--agent <name>] [--timeout <s>] [--yes] [--verbose] [--again]", example: "import AGENTS.md --yes", options: { agent: str, timeout: str, yes: bool, verbose: bool, again: bool } },
@@ -34,15 +35,19 @@ const commands = {
     syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init",
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
-  check: { syntax: "check [paths... | --staged | --since <rev>] [--json] [--protect-rules]", example: "check --staged", options: { staged: bool, since: str, json: bool, "protect-rules": bool } },
+  check: { syntax: "check [paths... | --staged | --since <rev>] [--json] [--protect-rules]", example: "check --staged",
+    detail: "--since compares commits after the merge base with <rev> up to HEAD. Uncommitted changes are not included.",
+    options: { staged: bool, since: str, json: bool, "protect-rules": bool } },
   doctor: { syntax: "doctor", example: "doctor", options: {} },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
-  accept: { syntax: "accept [id...]", example: "accept no-unsafe-calls", options: {} },
+  accept: { syntax: "accept [id...]", example: "accept no-unsafe-calls", detail: "Accept a proposal from the waiting list (scarlint pending).", options: {} },
   pending: { syntax: "pending", example: "pending", options: {} },
   review: { syntax: "review [id...]", example: "review", options: {} },
   discard: { syntax: "discard <id...>", example: "discard no-eval", options: {} },
-  prune: { syntax: "prune [--days <days>] [--apply] [--yes]", example: "prune --days 90", options: { days: str, apply: bool, yes: bool } },
+  remove: { syntax: "remove <id...>", example: "remove no-eval", options: {} },
+  prune: { syntax: "prune [--days <days>] [--apply] [--yes]", example: `prune --days ${defaultPruneDays}`,
+    detail: `The default age limit is ${defaultPruneDays} days.`, options: { days: str, apply: bool, yes: bool } },
   hook: { syntax: "hook claude|codex", example: "hook codex", options: {} },
 };
 
@@ -84,6 +89,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   const values: Record<string, unknown> = parsed.values;
   if (values.help) {
     console.log(`Usage: scarlint ${definition.syntax}\nExample: scarlint ${definition.example}`);
+    if ("detail" in definition) console.log(definition.detail);
     if (command === "init") console.log("Plain scarlint init sets up only the Git hook; --agent adds Claude Code or Codex hooks.");
     return 0;
   }
@@ -92,7 +98,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   // Windows can name one folder two ways (8.3 short names), so compare real paths only.
   const cwd = await realpath(process.cwd());
   const root = async () => realpath(await repoRoot(cwd));
-  const unlimited = command === "check" || command === "add" || command === "import" || ["accept", "discard", "review"].includes(command);
+  const unlimited = ["check", "add", "import", "accept", "discard", "remove", "review"].includes(command);
   if (!unlimited && positionals.length > (["learn", "accept", "hook"].includes(command) ? 1 : 0)) {
     usage(`Unexpected positional arguments for ${command}.`);
   }
@@ -211,11 +217,23 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     case "review":
       if (!process.stdin.isTTY || !process.stdout.isTTY) throw new ScarlintError("Review requires a terminal. Use pending, accept or discard.", undefined, 2);
       return reviewQueue(await root(), positionals);
-    case "discard":
+    case "discard": {
       if (!positionals.length) usage("Discard requires an id.");
-      return discard(await root(), positionals);
+      const repo = await root();
+      const waiting = await pendingIds(repo);
+      const missing = positionals.filter(id => !waiting.includes(id));
+      if (missing.length) {
+        const saved = (await listRules(repo)).find(rule => missing.includes(rule.id));
+        if (saved) throw new ScarlintError(`Rule ${saved.id} is already saved. Use scarlint remove ${saved.id}.`);
+      }
+      return discard(repo, positionals);
+    }
+    case "remove":
+      if (!positionals.length) usage("Usage: scarlint remove <id...>");
+      await removeRules(await root(), positionals);
+      return 0;
     case "prune": {
-      const days = integer(gets("days"), 90, "days", 0);
+      const days = integer(gets("days"), defaultPruneDays, "days", 0);
       await prune(await root(), { days, apply: flag("apply"), yes: flag("yes") });
       return 0;
     }

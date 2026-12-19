@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isMap, isSeq, parseAllDocuments, parseDocument, stringify } from "yaml";
-import { ScarlintError, type EnsureLayout, type ListRules, type RecordHits, type SaveRule } from "./types.js";
+import { dialects } from "./schema.js";
+import { ScarlintError, type EnsureLayout, type ListRules, type RecordHits, type SaveRule, type StoredRule } from "./types.js";
 
 export function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -162,12 +163,16 @@ export function requireId(id: string): void {
   if (id === "scarlint-suppression" || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(id) || !idPattern.test(id)) throw new ScarlintError("Invalid rule ID.", undefined, 2);
 }
 
-export async function ruleFiles(root: string): Promise<string[]> {
-  const dir = await safePath(root, ".scarlint/rules");
+export async function ruleFiles(root: string, folder = ".scarlint/rules"): Promise<string[]> {
+  const dir = await safePath(root, folder);
   try {
-    return (await readdir(dir, { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name))
-      .map((entry) => `.scarlint/rules/${entry.name}`).sort();
+    const files: string[] = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = folder === "." ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isDirectory() && path !== ".git") files.push(...await ruleFiles(root, path));
+      else if (entry.isFile() && /\.ya?ml$/i.test(entry.name)) files.push(path);
+    }
+    return files.sort();
   } catch (error) {
     if (missing(error)) return [];
     throw error;
@@ -176,6 +181,31 @@ export async function ruleFiles(root: string): Promise<string[]> {
 
 export async function loadDocuments(root: string, file: string) {
   return parseAllDocuments(await readFile(await safePath(root, file), "utf8"));
+}
+
+export async function configuredRuleFiles(root: string): Promise<string[]> {
+  const config = configDocument(await readOptional(await safePath(root, "sgconfig.yml")) ?? "");
+  const dirs = config.get("ruleDirs");
+  if (!isSeq(dirs)) return [];
+  const files = new Set<string>();
+  for (const dir of dirs.toJSON() as unknown[]) {
+    if (typeof dir !== "string" || !dir) continue;
+    const folder = relative(root, resolve(root, dir)).split(sep).join("/") || ".";
+    if (folder === ".." || folder.startsWith("../") || isAbsolute(folder) || folder === ".scarlint/rules") continue;
+    for (const file of await ruleFiles(root, folder)) {
+      if (!file.startsWith(".scarlint/rules/")) files.add(file);
+    }
+  }
+  return [...files].sort();
+}
+
+export function isLanguageVariant(rule: StoredRule, base: StoredRule): boolean {
+  // Saved variants share the original rule's file and verification metadata.
+  return rule.file === base.file && rule.created !== null && rule.created === base.created &&
+    rule.source !== null && rule.source === base.source &&
+    dialects.some(({ language }) => language === base.language) &&
+    dialects.some(({ language, suffix }) => rule.language === language &&
+      language !== base.language && rule.id === `${base.id}-${suffix}`);
 }
 
 export const saveRule: SaveRule = async (root, accepted, { exactId = false } = {}) => {

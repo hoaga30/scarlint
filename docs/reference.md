@@ -10,16 +10,17 @@
 | `import [file...]` | Triage instruction files and create verified rules. Supports `--agent`, `--timeout`, `--yes`, `--verbose`, and `--again`. |
 | `learn [description]` | Propose and verify a rule. Choose one source with `--commit <rev>`, `--staged`, `--worktree`, or `--no-diff` (requires a description). Use `--agent <name>` with `auto`, `claude`, `codex`, `grok`, or `custom`. Set the timeout with `--timeout <seconds>` (default 180). Use `--yes` to save without prompting, with `--allow-existing` required if there are existing matches. A non-interactive run without `--yes` saves the candidate for later review. |
 | `add [id...] [--all]` | List starter rules, or verify and save the given ones. `--all` adds the starter rules for languages present in tracked and non-ignored untracked files. An unknown id is a usage error. A failed rule is reported and the command continues with the rest. |
-| `check [paths...] [--json]` or `check --staged [--json] [--protect-rules]` or `check --since <rev> [--json] [--protect-rules]` | Scan the given paths (default `.`). With `--staged` or `--since`, check added lines and report rule changes. `--protect-rules` makes rule-change warnings errors. `--json` prints a JSON array. |
+| `check [paths...] [--json]` or `check --staged [--json] [--protect-rules]` or `check --since <rev> [--json] [--protect-rules]` | Scan the given paths (default `.`). With `--staged` or `--since`, check added lines and report rule changes. `--since` compares committed changes from the merge base with `<rev>` through HEAD. `--protect-rules` makes rule-change warnings errors. `--json` prints a JSON array. |
 | `test` | Run ast-grep rule tests with snapshot tests skipped. |
 | `list` | Show rule ID, language, severity, creation date, source, and local hit counts. Each finding from a staged check or edit hook counts once. |
 | `pending` | List candidates waiting for review, sorted by ID. |
 | `review [id...]` | Review the queue or selected candidates in a terminal. |
 | `accept [id...]` | Recheck and save one or more candidates, or list IDs when given none. Existing matches can stay without blocking commits until someone changes those lines. |
-| `discard <id...>` | Remove one or more candidates from the queue and record decisions for imported instructions. |
-| `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). `--apply` removes eligible rules after confirmation. `--yes` skips confirmation and is required for non-interactive removal. |
+| `discard <id...>` | Remove one or more proposals from the queue and record decisions for imported instructions. For a saved rule, use `remove`. |
+| `remove <id...>` | Remove one or more rules from `.scarlint/rules/`, along with their generated language variants and saved tests. Print each changed or deleted file and a reminder to commit. Rules in other configured folders must be edited by hand. |
+| `prune [--days <days>] [--apply] [--yes]` | List scarlint rules with failing tests, file patterns that match no tracked files, or zero local hits past the age limit (default 90 days). If nothing qualifies, print the age limit and the flag to change it. `--apply` removes eligible rules after confirmation and lists deleted or changed files. `--yes` skips confirmation and is required for non-interactive removal. |
 | `hook claude` or `hook codex` | Read an edit or Stop event from standard input and send findings to the agent on standard error. See [agent hooks](#agent-hooks) for scan scope and reporting limits. |
-| `doctor` | Check Git, ast-grep, rules, rule tests, hooks, and a sample violation. Show the number of pending candidates. |
+| `doctor` | Check Git, ast-grep, rules, rule tests, hooks, and whether a sample violation is caught. Show the rule count with the total including language variants, the number of proposals waiting for review, and whether commits are checked. |
 | `--help`, `<command> --help`, `--version` | Show usage, command help, or version. `-h` also shows help. |
 
 Some shells replace exit codes: `powershell -Command` turns every failure into `1`.
@@ -39,6 +40,7 @@ Some shells replace exit codes: `powershell -Command` turns every failure into `
 | `review` | `0` if no review failed, including skips and quitting. `1` if a candidate cannot be read or a review fails. `2` for an invalid ID or no interactive terminal. |
 | `accept` | `0` if saving or listing IDs succeeds. `1` if a candidate is missing or unreadable, or saving fails. `2` for an invalid ID. `5` if rechecking fails. |
 | `discard` | `0` if removal succeeds. `1` if a candidate is missing or unreadable, or recording or removal fails. `2` if an ID is invalid or none is given. |
+| `remove` | `0` if removal succeeds. `1` if an ID is unknown, the rule is in another configured folder, or removal fails. `2` if no ID is given. All requested IDs must be found under `.scarlint/rules/` before any file is changed. |
 | `import` | `0` if no new candidate is queued and there are no failures, including plan-only runs. `1` for runtime errors before rule creation. `2` for invalid instruction inputs, including when no instruction files are found. `3` if any candidate is queued and there are no failures. `5` if any rule fails during creation or both triage replies are invalid. |
 
 ## How a rule is verified
@@ -128,6 +130,8 @@ Run `npx scarlint import` to find repository instruction files, or specify files
 ```sh
 npx scarlint import AGENTS.md --yes
 ```
+
+Import lists each instruction sentence. Use `--verbose` to see the reasons behind the triage decisions. When a check fails, import names the failed check.
 
 With `--yes`, import automatically saves verified rules with at most 10 existing matches when assessment succeeds. For generated rules that pass the independent check, a remaining `misses_violation` objection on the final attempt is displayed as a `May miss:` note and allows saving. Earlier objections are fed back for another attempt. False positives (`flags_allowed`), unstated names, contradictory messages, failed independent checks and failed or invalid fit replies put verified candidates in the review queue. Starter rules with sustained fit objections also queue. Broken or cyclic default symlinks are skipped with a message. Explicit symlinks, `sgconfig.yml` and files under `.scarlint/` are refused as instruction files.
 
