@@ -57,6 +57,9 @@ test("import rejection names the failed verification check", async (t) => {
   const agent = fake(prompt => prompt.includes("_BEGIN_FILES>>>") ? reply([rule]) : JSON.stringify(invalid));
   await importRules({ root, cwd: root, paths: [], yes: true, agent: "custom", timeoutMs: 1000, created: "2026-01-01" }, { agent });
   assert.ok(output.some(line => /Attempt 1 rejected:.*expected no finding/i.test(line)));
+  const start = output.findIndex(line => line.startsWith("Starting "));
+  assert.match(output[start + 1]!, /^AGENTS.md:1/);
+  assert.equal(output[start + 2], "Learning from description.");
 });
 
 test("import retries triage, guards data, plans without yes, saves and queues with yes, isolates failures", async (t) => {
@@ -129,7 +132,7 @@ test("import prints grouped plans and treats unexpressible rules as not checkabl
   assert.match(output[2]!, /starter: no-eval/);
   assert.equal(output[3], "1 sentence cannot be checked by syntax");
   assert.match(output[4]!, /clear\.\.\.$/);
-  assert.ok(output.includes("2 rules to create, up to 8 AI calls."));
+  assert.ok(output.includes("2 rules to create, up to 8 AI calls (at most 7 per rule)."));
   assert.ok(output.includes("  | Convention"));
   assert.ok(!output.some((line) => line.includes("dropped")));
   output.length = 0;

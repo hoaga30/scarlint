@@ -8,6 +8,7 @@ import { astGrepVersion, runRuleTests } from "./astgrep.js";
 import { check, inside } from "./check.js";
 import { git, repoRoot } from "./git.js";
 import { hook } from "./hook.js";
+import { readInstructions } from "./import.js";
 import { preCommitPath } from "./init.js";
 import { sanitizeTerminal } from "./review.js";
 import { isLanguageVariant, listRules, object, readOptional, safePath, scanConfig } from "./store.js";
@@ -43,7 +44,8 @@ async function checkConfig(root: string): Promise<Result> {
 
 async function checkRules(root: string): Promise<Result> {
   const rules = await listRules(root);
-  if (!rules.length) return problem("no rules installed", "npx scarlint add --all");
+  if (!rules.length) return problem("no rules installed", "npx scarlint add --all" +
+    (await readInstructions(root, root, []).then(() => true, () => false) ? " or npx scarlint import" : ""));
   const count = rules.filter(rule => !rules.some(base => isLanguageVariant(rule, base))).length;
   const variants = count < rules.length ? ` (${rules.length} with language variants)` : "";
   return { status: "ok", detail: `${count} rule${count === 1 ? "" : "s"}${variants}` };
@@ -91,7 +93,7 @@ async function checkAgent(root: string, agent: "claude" | "codex"): Promise<Resu
   return agent === "codex" ? { status: "ok", detail: "trust (/hooks) cannot be checked externally" } : { status: "ok" };
 }
 
-async function checkCanary(root: string): Promise<Result> {
+async function checkCanary(root: string, agents: boolean): Promise<Result> {
   const fix = "npx scarlint test";
   const extensions: Record<string, string> = { TypeScript: "ts", Tsx: "tsx", JavaScript: "js", Python: "py" };
   for (const rule of await listRules(root)) {
@@ -130,7 +132,7 @@ async function checkCanary(root: string): Promise<Result> {
       if (!findings.some(f => f.ruleId === rule.id)) missed.push("commit check");
       if (code !== 2 || !reports.some(message => message.split("\n")[0]?.endsWith(`  ${rule.id}`))) missed.push("edit hook");
       return missed.length ? problem(`${rule.id} missed by ${missed.join(" and ")}`, fix)
-        : { status: "ok", detail: `a sample violation of ${rule.id} was caught by the commit check and edit hook` };
+        : { status: "ok", detail: `a sample violation of ${rule.id} was caught by the commit check${agents ? " and edit hook" : ""}` };
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
@@ -161,10 +163,10 @@ export async function doctor(cwd: string): Promise<number> {
   const ruleDependency = rules.status !== "ok" ? rules : astGrep;
   const tests = await item("Rule tests", "npx scarlint test", () => checkRuleTests(root), ruleDependency);
   const preCommit = await item("Pre-commit", "Check access to the pre-commit hook", () => checkPreCommit(root), gitResult);
-  await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
-  await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
+  const claude = await item("Claude Code", "npx scarlint init --agent claude", () => checkAgent(root, "claude"), gitResult);
+  const codex = await item("Codex", "npx scarlint init --agent codex", () => checkAgent(root, "codex"), gitResult);
   console.log(`Proposals waiting for review: ${await pendingIds(root).then(ids => ids.length).catch(() => "unavailable")}`);
-  await item("Sample violation", "npx scarlint test", () => checkCanary(root), tests);
+  await item("Sample violation", "npx scarlint test", () => checkCanary(root, claude.status !== "skipped" || codex.status !== "skipped"), tests);
   console.log(problems ? `${problems} problem${problems === 1 ? "" : "s"}`
     : preCommit.detail?.includes("custom hook, not run by doctor")
       ? "Scarlint checks passed. The custom pre-commit hook contains the commit check."

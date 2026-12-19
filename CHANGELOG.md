@@ -6,7 +6,8 @@
 - `init` adds the Stop hook to existing agent settings. `doctor` detects a missing Stop hook.
 - Speed up checks of many changed files by batching Git diffs and splitting unmatched batches.
 - `init` lists changed files and reports when setup is already complete.
-- `remove` deletes saved rules, their language variants, and their tests. `discard` points to it for saved rules.
+- `remove` deletes saved rules, their language variants, their tests and local hit counts. `discard` points to it for saved rules.
+- Clarify doctor, learn and import help, show import progress and group verification messages by sentence, and simplify AI rejection messages.
 - `prune` shows the age limit when no rules qualify and lists the files it deletes.
 - `doctor` counts rules and variants, reports proposals waiting for review, and explains the sample violation and commit protection.
 - Clarify `accept`, `learn`, `check --since`, and `prune` help.

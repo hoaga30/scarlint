@@ -111,11 +111,11 @@ Dùng quy tắc có sẵn không mất phí và không cần gọi AI. Khi chạ
    git commit -m "Try scarlint"
    ```
 
-   scarlint không báo lỗi. Git lưu cả tệp mẫu đã sửa lẫn phần thiết lập scarlint vào commit.
+   Khi kiểm tra commit thành công, scarlint không in gì. Git lưu cả tệp mẫu đã sửa lẫn phần thiết lập scarlint vào commit.
 
 ## Cách dùng hằng ngày
 
-Khi trợ lý mắc lỗi trong một tệp đã có, hãy sửa lỗi rồi chạy `npx scarlint learn`. Bạn có thể để bản sửa trong thư mục làm việc hoặc commit trước khi chạy lệnh. Xem quy tắc đề xuất và những đoạn mã bị báo. Nhấn `y` để lưu, `n` để bỏ qua hoặc `e` để sửa quy tắc rồi kiểm tra lại. Commit quy tắc cùng các bài kiểm thử. Nếu lỗi lặp lại trên dòng đã stage, hook sẽ chặn commit khi quy tắc báo lỗi.
+Khi trợ lý mắc lỗi trong một tệp đã có, hãy sửa lỗi rồi chạy `npx scarlint learn`. Bạn có thể để bản sửa trong thư mục làm việc hoặc commit trước khi chạy lệnh. Xem quy tắc đề xuất và những đoạn mã bị báo. Nhấn `y` để lưu, `n` để bỏ qua hoặc `e` để sửa quy tắc rồi kiểm tra lại. Quy tắc đã lưu có hiệu lực ngay trên máy này, kể cả trước khi commit, và commit quy tắc cùng các bài kiểm thử sẽ chia sẻ quy tắc với cả nhóm. Nếu lỗi lặp lại trên dòng đã stage, hook sẽ chặn commit khi quy tắc báo lỗi.
 
 ## Dùng với Claude Code và Codex
 

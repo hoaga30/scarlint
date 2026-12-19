@@ -38,7 +38,7 @@ const commands = {
   check: { syntax: "check [paths... | --staged | --since <rev>] [--json] [--protect-rules]", example: "check --staged",
     detail: "--since compares commits after the merge base with <rev> up to HEAD. Uncommitted changes are not included.",
     options: { staged: bool, since: str, json: bool, "protect-rules": bool } },
-  doctor: { syntax: "doctor", example: "doctor", options: {} },
+  doctor: { syntax: "doctor", example: "doctor", detail: "Checks Git, ast-grep, rules, tests and hooks; the last line reports problems or commit protection.", options: {} },
   test: { syntax: "test", example: "test", options: {} },
   list: { syntax: "list", example: "list", options: {} },
   accept: { syntax: "accept [id...]", example: "accept no-unsafe-calls", detail: "Accept a proposal from the waiting list (scarlint pending).", options: {} },
@@ -90,6 +90,18 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
   if (values.help) {
     console.log(`Usage: scarlint ${definition.syntax}\nExample: scarlint ${definition.example}`);
     if ("detail" in definition) console.log(definition.detail);
+    if (command === "learn") console.log(`--commit <rev>  Use the specified commit.
+--staged  Use staged changes.
+--worktree  Use working tree changes.
+--no-diff  Learn from a description alone.
+--allow-existing  Allow existing matches when saving with --yes.
+--agent, --timeout and --yes do not change which diff learn uses.`);
+    if (command === "learn" || command === "import") console.log(`--agent <name>  Choose the AI agent (default auto).
+--timeout <seconds>  Set the timeout per AI call (default 180).
+--yes  Save eligible rules without prompting.
+--help  Show this help.`);
+    if (command === "import") console.log(`--verbose  Show more planning details.
+--again  Reconsider previously handled sentences.`);
     if (command === "init") console.log("Plain scarlint init sets up only the Git hook; --agent adds Claude Code or Codex hooks.");
     return 0;
   }

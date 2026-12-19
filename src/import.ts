@@ -153,13 +153,13 @@ async function checkFit(item: Item, accepted: AcceptedCandidate, agent: Agent, l
   }
 }
 
-async function createItem(item: Item, opts: ImportOptions, agent: Agent): Promise<LearnResult> {
+async function createItem(item: Item, opts: ImportOptions, agent: Agent, report: (line: string) => void): Promise<LearnResult> {
   if (item.verdict === "rule") {
     const kept: NonNullable<ReturnType<typeof parseFit>>[] = [];
     let snippets: Promise<ReturnType<typeof parseIndependent>> | undefined;
     return learn({
       ...opts, source: null, description: item.description! + "\nContext (instruction file):\n" + item.context, importing: true,
-      log: (line) => log(`${item.file}:${item.line}  ${line}`),
+      log: report,
       assess: async (accepted, lastAttempt) => {
         snippets ??= agent.ask(redact(independentPrompt(item, accepted.documents[0]!.language)).text).then(parseIndependent);
         const independent = await checkIndependent(accepted, snippets);
@@ -255,7 +255,7 @@ function printPlan({ items, dropped, todo }: Plan, verbose: boolean): void {
   }
   if (dropped) log(`${dropped} invalid or duplicate items dropped.`);
   const calls = todo.reduce((total, item) => total + (item.verdict === "rule" ? 7 : 1), 0);
-  log(`${todo.length} rule${todo.length === 1 ? "" : "s"} to create, up to ${calls} AI call${calls === 1 ? "" : "s"}.`);
+  log(`${todo.length} rule${todo.length === 1 ? "" : "s"} to create, up to ${calls} AI call${calls === 1 ? "" : "s"} (at most ${todo.some(item => item.verdict === "rule") ? 7 : 1} per rule).`);
 }
 
 function printOtherLines(files: InstructionFile[], plan: Plan, handled: Map<string, string>, verbose: boolean): void {
@@ -323,9 +323,12 @@ async function createRules({ items, covered, todo }: Plan, opts: ImportOptions, 
     const batch = todo.slice(i, i + 3);
     const results = await Promise.allSettled(batch.map(async (item) => {
       log(`Starting ${location(item)}`);
+      const lines: string[] = [];
       try {
-        return await createItem(item, opts, agent);
+        return await createItem(item, opts, agent, line => lines.push(line));
       } finally {
+        log(location(item));
+        for (const line of lines) log(line);
         log(`Finished checking ${location(item)}`);
       }
     }));

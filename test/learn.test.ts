@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { git } from "../src/git.js";
-import { learn } from "../src/learn.js";
+import { learn, userReason } from "../src/learn.js";
 import { ScarlintError, type Agent, type AgentReply, type LearnOptions } from "../src/types.js";
 
 const candidate = {
@@ -78,7 +78,7 @@ test("learn verifies a commit and redacts the diff, commit message and descripti
 });
 
 test("learn retries one parse error and one real ast-grep failure, then verifies on an unborn repo", async (t) => {
-  const { opts } = await fixture(t);
+  const { opts, logs } = await fixture(t);
   const badExamples = {
     ...candidate,
     candidate: { ...candidate.candidate, examples: { ...candidate.candidate.examples, invalid: ["good(2);", "bad();"] } },
@@ -101,6 +101,11 @@ test("learn retries one parse error and one real ast-grep failure, then verifies
   assert.equal(result.change, undefined);
   assert.match(result.accepted.documents[0]!.yaml, /source: description/);
   assert.equal(attempts, 3);
+  assert.ok(logs.includes("Attempt 1 rejected: the AI reply was not one valid JSON object"));
+});
+
+test("ast-grep rejection surfaces the deepest cause", () => {
+  assert.equal(userReason("ast-grep test failed (exit 8)\nError: Cannot parse /tmp/scarlint-test/rule.yml\n  \u2570\u25bb Multiple AST nodes are detected in the pattern."), "Multiple AST nodes are detected in the pattern.");
 });
 
 test("learn stops after three attempts and returns the last failures", async (t) => {

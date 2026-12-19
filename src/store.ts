@@ -341,6 +341,20 @@ export const listRules: ListRules = async (root) => {
   return rules;
 };
 
+export async function forgetHits(root: string, ids: Set<string>): Promise<void> {
+  try {
+    const file = join(await safePath(root, ".scarlint"), "state.json");
+    await updateState(file, state => {
+      const hits = hitsFrom(state);
+      const size = hits.size;
+      for (const id of ids) hits.delete(id);
+      if (hits.size !== size) return { ...state, hits: Object.fromEntries(hits) };
+    });
+  } catch {
+    // Local hit counts must never break removal.
+  }
+}
+
 export const recordHits: RecordHits = async (root, findings) => {
   findings = findings.filter(finding => finding.ruleId !== "scarlint-suppression");
   if (!findings.length) return;

@@ -72,8 +72,12 @@ test("remove validates all IDs and removes saved variants while keeping unrelate
   assert.equal(discarded.status, 1, discarded.stderr);
   assert.match(discarded.stderr, /scarlint remove no-eval/);
 
+  const hit = { count: 2, last: "2026-01-01" };
+  const state = join(root, ".scarlint/state.json");
+  await writeFile(state, JSON.stringify({ version: 1, hits: Object.fromEntries([...variants.map(([id]) => id), "alone", "no-eval-py"].map(id => [id, hit])) }));
   const result = cli("remove", "no-eval", "alone");
   assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(await readFile(state, "utf8")), { version: 1, hits: { "no-eval-py": hit } });
   assert.match(result.stdout, /Changed \.scarlint\/rules\/no-eval\.yml/);
   assert.match(result.stdout, /Deleted \.scarlint\/rules\/alone\.yml/);
   assert.match(result.stdout, /Commit this change so that everyone gets it\./);

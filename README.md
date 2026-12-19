@@ -109,11 +109,11 @@ Starter rules cost nothing and make no AI calls. Later, `learn` and `import` use
    git commit -m "Try scarlint"
    ```
 
-   scarlint prints no findings. Git commits the fixed sample and the scarlint setup.
+   A passing commit prints nothing from scarlint. Git commits the fixed sample and the scarlint setup.
 
 ## The everyday loop
 
-An agent makes a mistake. Fix it in an existing file, leave the fix in your working tree or make it the latest commit, then run `npx scarlint learn`. Read the proposed rule and any existing matches. In a terminal, press `y` to save, `n` to discard, or `e` to edit and check again. Commit the rule and its tests. The next time an error-level rule finds the same pattern on a staged line, the Git hook blocks the commit.
+An agent makes a mistake. Fix it in an existing file, leave the fix in your working tree or make it the latest commit, then run `npx scarlint learn`. Read the proposed rule and any existing matches. In a terminal, press `y` to save, `n` to discard, or `e` to edit and check again. A saved rule works immediately on this machine, even before it is committed, and committing the rule and its tests shares it. The next time an error-level rule finds the same pattern on a staged line, the Git hook blocks the commit.
 
 ## Working with Claude Code and Codex
 

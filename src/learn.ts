@@ -9,6 +9,16 @@ import { verify } from "./verify.js";
 
 const safe = (text: string) => redact(text).text;
 
+export function userReason(failure: string): string {
+  if (failure === "Return exactly one valid JSON object with a decision and the required fields.") {
+    return "the AI reply was not one valid JSON object";
+  }
+  const causes = failure.split(/\r?\n/).map(line => line.trim());
+  const useful = causes.filter(line => /^(?:\u2570\u25bb|\u2570\u25ba|\u2570\u25b6)/i.test(line)).at(-1);
+  if (/ast-grep (?:test|scan) failed/.test(failure) && useful) return useful.replace(/^\S+\s*/, "");
+  return failure;
+}
+
 /** A rule pinned to the files that were just fixed can never catch the mistake again elsewhere. */
 function pinnedToFiles(ruleYaml: string): boolean {
   const files = checkRule(ruleYaml).rule?.files;
@@ -68,9 +78,9 @@ export const learn: Learn = async ({ root, source, description, agent: name, tim
         result.accepted.notes.push(...failures);
       } else failures = result.failures;
     }
-    const reason = failures.map(safe).join("; ").replace(/\s+/g, " ").trim();
-    log(`Attempt ${attempt + 1} rejected: ${reason.length > 300 ? reason.slice(0, 300) + "..." : reason}`);
+    const reason = failures.map(userReason).map(safe).join("; ").replace(/\s+/g, " ").trim();
+    log(`Attempt ${attempt + 1} rejected: ${reason.length > 300 ? reason.slice(0, 301).replace(/\s+\S*$/, "") + "..." : reason}`);
     previous = { reply: reply ? JSON.stringify(reply, (_, value) => typeof value === "string" ? safe(value) : value) : safe(raw.replace(/\\(["'`])/g, "$1")), failures: failures.map(safe) };
   }
-  return lastVerified ?? { kind: "failed", failures };
+  return lastVerified ?? { kind: "failed", failures: failures.map(userReason) };
 };

@@ -19,6 +19,9 @@ test("CLI exposes version and an example per command and rejects conflicting fla
   }
   assert.match(cli("accept", "--help").stdout, /Accept a proposal from the waiting list/);
   assert.match(cli("learn", "--help").stdout, /Example: scarlint learn\r?\n.*uncommitted fix.*last commit/);
+  assert.match(cli("learn", "--help").stdout, /--agent, --timeout and --yes do not change which diff learn uses/);
+  assert.match(cli("import", "--help").stdout, /--again  Reconsider previously handled sentences/);
+  assert.match(cli("doctor", "--help").stdout, /last line reports problems or commit protection/);
   assert.match(cli("check", "--help").stdout, /after the merge base.*up to HEAD.*Uncommitted changes are not included/);
   assert.match(cli("prune", "--help").stdout, /default age limit is 90 days/);
   assert.equal(cli("learn", "hint", "--no-diff", "--staged").status, 2);

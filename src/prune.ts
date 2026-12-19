@@ -5,7 +5,7 @@ import { stringify } from "yaml";
 import { runRuleTests } from "./astgrep.js";
 import { trackedFiles } from "./git.js";
 import { ask, sanitizeTerminal } from "./review.js";
-import { atomicWrite, configuredRuleFiles, isLanguageVariant, listRules, loadDocuments, missing, object, readOptional, requireId, safePath } from "./store.js";
+import { atomicWrite, configuredRuleFiles, forgetHits, isLanguageVariant, listRules, loadDocuments, missing, object, readOptional, requireId, safePath } from "./store.js";
 import { ScarlintError } from "./types.js";
 
 async function testsPass(yaml: string, tests: string | undefined): Promise<boolean> {
@@ -75,6 +75,7 @@ async function removal(root: string, file: string, documents: Awaited<ReturnType
       await rm(path);
       console.log(sanitizeTerminal(`Deleted ${file}`));
     }
+    await forgetHits(root, ids);
     for (const test of tests) {
       try {
         await rm(await safePath(root, test));

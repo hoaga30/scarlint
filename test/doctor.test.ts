@@ -84,6 +84,16 @@ test("doctor reports no rules and skips tests", async t => {
   assert.match(output, /1 problem$/);
 });
 
+test("doctor suggests import for instructions and names only configured checks", async t => {
+  const root = await project(t, true, false);
+  await writeFile(join(root, "AGENTS.md"), "Never eval.");
+  assert.match((await diagnose(t, root)).output, /no rules installed - npx scarlint add --all or npx scarlint import/);
+  await rm(join(root, ".claude/settings.json"));
+  await rm(join(root, ".codex/hooks.json"));
+  await addRules(root, ["no-eval"], false, "2026-12-19");
+  assert.match((await diagnose(t, root)).output, /Sample violation:.*commit check\n/);
+});
+
 test("doctor reports one problem outside Git", async t => {
   const root = await mkdtemp(join(tmpdir(), "scarlint-health-test-"));
   t.after(() => rm(root, { recursive: true, force: true }));
