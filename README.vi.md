@@ -52,7 +52,7 @@ Dùng quy tắc có sẵn không mất phí và không cần gọi AI. Khi chạ
    npm install -D scarlint
    ```
 
-   npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy. Bạn không cần phê duyệt gì. scarlint vẫn hoạt động bình thường khi tập lệnh này không chạy.
+   npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` là "not yet covered by allowScripts". Bạn không cần phê duyệt gì. scarlint vẫn hoạt động bình thường khi tập lệnh này không chạy.
 
 2. **Bật kiểm tra.** Chạy `npx scarlint init`. Trong kho mã mới dùng thư mục hook mặc định, bạn sẽ thấy:
 
@@ -65,21 +65,21 @@ Dùng quy tắc có sẵn không mất phí và không cần gọi AI. Khi chạ
 
    Git sẽ chạy scarlint trước mỗi commit trên máy này.
 
-3. **Thêm quy tắc có sẵn.** Dùng trình soạn thảo để tạo và lưu tệp `scarlint-demo.ts` trong kho thử.
+3. **Thêm quy tắc có sẵn.** `add --all` dựa vào ngôn ngữ của các tệp đã có trong dự án. Nếu dự án còn trống, hãy tạo và lưu tệp `scarlint-demo.ts` để làm theo ví dụ này.
 
    ```ts
    const ready = true;
    ```
 
-   Chạy lệnh sau để thêm các quy tắc cho TypeScript.
+   Chạy lệnh sau để thêm quy tắc cho các ngôn ngữ tìm được.
 
    ```sh
    npx scarlint add --all
    ```
 
-   Tìm dòng `added no-ts-suppress` trong danh sách. Dòng `Rules saved in .scarlint/rules.` cho biết các quy tắc đã được lưu.
+   Với ví dụ TypeScript, tìm dòng `added no-ts-suppress` trong danh sách. Dòng `Rules saved in .scarlint/rules.` cho biết các quy tắc đã được lưu. Nếu dự án dùng ngôn ngữ khác, hãy chạy `npx scarlint list` để chọn một quy tắc đã cài rồi thử thêm một dòng vi phạm quy tắc đó vào tệp đã có.
 
-4. **Thêm một dòng để thử.** Sửa `scarlint-demo.ts` như dưới đây rồi lưu tệp.
+4. **Thêm một dòng để thử.** Đặt dòng chú thích dưới đây ngay trên một dòng trong tệp mẫu hoặc một tệp TypeScript đã có, rồi lưu tệp.
 
    ```ts
    // @ts-ignore
@@ -104,7 +104,7 @@ Dùng quy tắc có sẵn không mất phí và không cần gọi AI. Khi chạ
 
    Dòng đầu ghi tên tệp, số dòng, số cột, mức độ và mã quy tắc. Dòng tiếp theo cho biết cần sửa gì.
 
-6. **Sửa và commit lại.** Xóa dòng chú thích trong trình soạn thảo rồi lưu tệp. Chạy lại `git add` để Git lấy bản đã sửa.
+6. **Sửa và commit lại.** Xóa dòng chú thích trong trình soạn thảo rồi lưu tệp. Chạy lại `git add` để Git lấy bản đã sửa. Nếu dùng tệp đã có, hãy thay đường dẫn trong lệnh bằng đường dẫn của tệp bạn vừa sửa.
 
    ```sh
    git add scarlint-demo.ts
@@ -130,9 +130,11 @@ Chạy `npx scarlint import` để tìm các tệp hướng dẫn như `CLAUDE.m
 ## Giữ bộ quy tắc gọn
 
 - Chạy `npx scarlint list` để xem mỗi quy tắc đã báo bao nhiêu lần trên máy này. scarlint đếm từng lần báo khi kiểm tra các dòng đã stage hoặc khi hook kiểm tra phần mã trợ lý vừa sửa.
+- Chạy `npx scarlint remove <id>` để xóa quy tắc đã lưu, các biến thể theo ngôn ngữ và các bài kiểm thử đi kèm. Commit thay đổi để cả nhóm cùng dùng.
 - Chạy `npx scarlint prune` để xem trước các quy tắc đủ điều kiện xóa. Chạy `npx scarlint prune --apply` để xem và xóa.
 - Chạy `npx scarlint pending` để xem các đề xuất đang chờ, `npx scarlint review` để duyệt, hoặc `npx scarlint discard <id>` để bỏ một đề xuất.
 - `learn` từ chối đề xuất nếu quy tắc báo hơn 10 chỗ ngoài phần bạn vừa sửa. `add --all` bỏ qua quy tắc có sẵn nếu quy tắc đó báo hơn 10 chỗ. Nếu quy tắc báo cả đoạn mã hợp lệ, hãy thu hẹp phạm vi trước khi lưu.
+- Để một quy tắc bỏ qua một tệp, thêm đường dẫn của tệp vào `ignores` trong YAML của quy tắc đó. Dùng `files` để giới hạn quy tắc theo đường dẫn hoặc mẫu glob. Để bỏ qua một dòng, đặt `// ast-grep-ignore: rule-id -- reason` ngay phía trên, ghi đúng mã quy tắc và lý do ngoại lệ.
 
 ## Giới hạn
 

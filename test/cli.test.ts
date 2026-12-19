@@ -12,11 +12,15 @@ test("CLI exposes version and an example per command and rejects conflicting fla
     return result;
   };
   assert.match(cli("--version").stdout, /^\d+\.\d+\.\d+/);
-  for (const name of ["learn", "import", "add", "init", "check", "test", "list", "accept", "prune", "hook"]) {
+  for (const name of ["learn", "import", "add", "init", "check", "test", "list", "accept", "remove", "prune", "hook"]) {
     const help = cli(name, "--help");
     assert.equal(help.status, 0, help.stderr);
     assert.match(help.stdout, new RegExp(`Example.*scarlint ${name}`));
   }
+  assert.match(cli("accept", "--help").stdout, /Accept a proposal from the waiting list/);
+  assert.match(cli("learn", "--help").stdout, /Example: scarlint learn\r?\n.*uncommitted fix.*last commit/);
+  assert.match(cli("check", "--help").stdout, /after the merge base.*up to HEAD.*Uncommitted changes are not included/);
+  assert.match(cli("prune", "--help").stdout, /default age limit is 90 days/);
   assert.equal(cli("learn", "hint", "--no-diff", "--staged").status, 2);
   assert.equal(cli("learn", "--no-diff").status, 2);
   assert.equal(cli("prune", "--days", "2.5").status, 2);

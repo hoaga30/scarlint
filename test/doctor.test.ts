@@ -45,8 +45,9 @@ test("doctor reports a protected project and Codex trust note", async t => {
   const { code, output } = await diagnose(t, root);
   assert.equal(code, 0);
   assert.match(output, /ok +Codex: trust \(\/hooks\)/);
-  assert.match(output, /ok +Canary: no-eval/);
-  assert.match(output, /protected$/);
+  assert.match(output, /ok +Rules: 1 rule \(3 with language variants\)/);
+  assert.match(output, /ok +Sample violation: a sample violation of no-eval was caught/);
+  assert.match(output, /This project is protected: commits are checked\.$/);
 });
 
 test("doctor detects missing pre-commit hook", async t => {
@@ -100,7 +101,7 @@ test("doctor distinguishes custom hooks and comments", async t => {
   const custom = await diagnose(t, root);
   assert.equal(custom.code, 0);
   assert.match(custom.output, /custom hook, not run by doctor/);
-  assert.match(custom.output, /checks passed$/);
+  assert.match(custom.output, /The custom pre-commit hook contains the commit check\.$/);
   await writeFile(file, "#!/bin/sh\n# npx --no-install scarlint check --staged\n");
   const comment = await diagnose(t, root);
   assert.equal(comment.code, 1);
@@ -123,5 +124,5 @@ test("doctor reports waiting candidates", async t => {
   await writeFile(join(root, ".scarlint/pending/example.json"), "{}");
   const healthy = await diagnose(t, root);
   assert.equal(healthy.code, 0);
-  assert.match(healthy.output, /Waiting candidates: 1/);
+  assert.match(healthy.output, /Proposals waiting for review: 1/);
 });
