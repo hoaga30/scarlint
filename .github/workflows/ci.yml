@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci
-      - run: npm test
+      - run: npm test 2>&1 | tee test.log
+        shell: bash
+      - if: failure()
+        run: node scripts/annotate-failures.mjs test.log
       - run: node dist/src/cli.js test
       - run: node dist/src/cli.js check
