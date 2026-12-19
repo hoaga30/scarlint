@@ -4,6 +4,8 @@
 
 - Claude Code and Codex check working-tree changes when a turn ends, including shell edits, untracked files, and rule changes. Stop reports only new findings and leaves hit counts alone.
 - `init` adds the Stop hook to existing agent settings. `doctor` detects a missing Stop hook.
+- Speed up checks of many changed files by batching Git diffs and splitting unmatched batches.
+- `init` lists changed files and reports when setup is already complete.
 
 ## 0.5.0 (2026-12-19)
 

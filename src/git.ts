@@ -216,6 +216,67 @@ function filePatch(root: string, options: string[], revisions: string[], { oldPa
   return git(root, [...options, ...patchOptions, ...revisions, "--", ...(oldPath === path ? [path] : [oldPath, path])]);
 }
 
+function patchBatches(entries: DiffPath[], fixedArgs: string[]): DiffPath[][] {
+  const batches: DiffPath[][] = [];
+  // Allow for Windows argument quoting, the executable and Git's fixed options.
+  const cost = (arg: string) => 2 * Buffer.byteLength(arg) + 3;
+  const overhead = 4096 + fixedArgs.reduce((sum, arg) => sum + cost(arg), 0);
+  let batch: DiffPath[] = [];
+  let size = overhead;
+  for (const entry of entries) {
+    const length = cost(entry.path) + (entry.oldPath === entry.path ? 0 : cost(entry.oldPath));
+    if (batch.length && size + length > 30000) {
+      batches.push(batch);
+      batch = [];
+      size = overhead;
+    }
+    batch.push(entry);
+    size += length;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+async function batchHunks(root: string, options: string[], revisions: string[], entries: DiffPath[]): Promise<Hunk[][] | undefined> {
+  const paths = entries.flatMap(({ path, oldPath }) => path === oldPath ? [path] : [oldPath, path]);
+  if (new Set(paths).size !== paths.length) return;
+  return runGit(root, [...options, "--raw", "-z", ...patchOptions, ...revisions, "--", ...paths], undefined, async stdout => {
+    const parts: Hunk[][] = [];
+    let pending = "";
+    let inPatch = false;
+    let unexpected = false;
+    const line = (value: string) => {
+      if (value.startsWith("diff --git ")) parts.push([]);
+      else if (parts.length) parts[parts.length - 1]!.push(...parseHunks(value));
+      else if (value) unexpected = true;
+    };
+    for await (const chunk of stdout.setEncoding("utf8")) {
+      pending += chunk;
+      if (!inPatch) {
+        // With --raw -z --patch Git separates the raw records from the patch
+        // with an extra NUL. Verify their order before associating any hunks.
+        const separator = pending.indexOf("\0\0");
+        if (separator < 0) continue;
+        const fields = pending.slice(0, separator).split("\0");
+        let index = 0;
+        for (const { status, oldPath, path } of entries) {
+          const header = fields[index++];
+          if (!header?.startsWith(":") || header.split(" ").at(-1) !== status || fields[index++] !== oldPath ||
+              (oldPath !== path && fields[index++] !== path)) unexpected = true;
+        }
+        if (index !== fields.length) unexpected = true;
+        pending = pending.slice(separator + 2);
+        inPatch = true;
+      }
+      const lines = pending.split("\n");
+      pending = lines.pop()!;
+      for (const value of lines) line(value);
+    }
+    if (inPatch && pending) line(pending);
+    if (inPatch && !unexpected && parts.length === entries.length) return parts;
+  });
+}
+
 export async function headOrEmptyTree(root: string): Promise<string> {
   const head = withoutFinalNewline(await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => ""));
   if (head) return head;
@@ -238,6 +299,7 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths, revision
   const entries = await diffPaths(root, options, revisions);
   const wanted = paths && new Set(paths);
   const patches: DiffPath[] = [];
+  const fallback: DiffPath[] = [];
   for (const entry of entries) {
     if (!languageOf(entry.path) || (wanted && !wanted.has(entry.path))) continue;
     if (worktreeDeletes && entry.status === "D") {
@@ -249,11 +311,23 @@ export const changedHunks: ChangedHunks = async (root, { staged, paths, revision
       continue;
     }
     result.set(entry.path, []);
-    patches.push(entry);
+    // Copies can include source changes; type changes can emit two patch headers.
+    (/^[ADMR]/.test(entry.status) ? patches : fallback).push(entry);
   }
-  // One Git process per file is slow to start on Windows, so run several at once.
+  const batches = patchBatches(patches, [...options, "--raw", "-z", ...patchOptions, ...revisions]);
   await Promise.all(Array.from({ length: 8 }, async () => {
-    for (let entry = patches.shift(); entry; entry = patches.shift()) {
+    for (let batch = batches.shift(); batch; batch = batches.shift()) {
+      const hunks = batch.length > 1 ? await batchHunks(root, options, revisions, batch).catch(() => undefined) : undefined;
+      if (hunks) batch.forEach((entry, index) => result.set(entry.path, hunks[index]!));
+      else if (batch.length === 1) fallback.push(batch[0]!);
+      else {
+        const middle = Math.floor(batch.length / 2);
+        batches.push(batch.slice(0, middle), batch.slice(middle));
+      }
+    }
+  }));
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let entry = fallback.shift(); entry; entry = fallback.shift()) {
       result.set(entry.path, parseHunks(await filePatch(root, options, revisions, entry)));
     }
   }));

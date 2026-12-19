@@ -106,6 +106,7 @@ export async function init(root: string, options: InitOptions): Promise<string[]
   const hookPath = options.preCommit ? await preCommitPath(root) : undefined;
   const workflowPath = options.githubAction ? await safePath(root, ".github/workflows/scarlint.yml") : undefined;
   const messages = await ensureLayout(root);
+  const hints: string[] = [];
   for (const [file, source] of settings) {
     await mkdir(dirname(file), { recursive: true });
     await atomicWrite(file, source);
@@ -115,21 +116,21 @@ export async function init(root: string, options: InitOptions): Promise<string[]
   if (hookPath) {
     const command = "npx --no-install scarlint check --staged";
     if (!hookPath.ours) {
-      messages.push(`This repo uses a shared hooks folder (${hookPath.file}), left untouched. Add this line to its pre-commit hook: ${command}`);
+      hints.push(`This repo uses a shared hooks folder (${hookPath.file}), left untouched. Add this line to its pre-commit hook: ${command}`);
     } else if (!await createOnce(hookPath.file, `#!/bin/sh\n${command}\n`, 0o755)) {
       if (!(await readOptional(hookPath.file))?.includes(command)) {
-        messages.push(`Existing pre-commit hook. Add this line: ${command}`);
+        hints.push(`Existing pre-commit hook. Add this line: ${command}`);
       }
     } else {
       installedHook = inside(await real(root), hookPath.file) ?? hookPath.file;
     }
   }
-  if (workflowPath) {
-    messages.push(await createOnce(workflowPath, workflow)
-      ? ".github/workflows/scarlint.yml" : "Existing .github/workflows/scarlint.yml left unchanged.");
-  }
+  if (workflowPath && await createOnce(workflowPath, workflow)) messages.push(".github/workflows/scarlint.yml");
+  const changed = messages.length > 0;
+  messages.push(...hints);
   if (messages.includes(".codex/hooks.json")) messages.push("Open Codex and run /hooks to trust the changed hooks again.");
-  messages.push("Commit these files so that everyone who clones the repo gets the rules.");
+  if (changed) messages.push("Commit these files so that everyone who clones the repo gets the rules.");
+  else if (!installedHook) messages.push("Already set up. No files changed.");
   if (installedHook) messages.push(`Installed on this machine only: ${installedHook}`);
   return messages;
 }

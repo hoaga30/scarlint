@@ -128,20 +128,32 @@ export const ensureLayout: EnsureLayout = async (root) => {
   }
   const directories = await Promise.all(["rules", "tests", "pending"].map((dir) => safePath(root, `.scarlint/${dir}`)));
   for (const directory of directories) await mkdir(directory, { recursive: true });
+  const restored: string[] = [];
   // Git drops empty folders, and a clone without them would fail every check.
   for (const dir of ["rules", "tests"]) {
-    const keep = await safePath(root, `.scarlint/${dir}/.gitkeep`);
-    if (await readOptional(keep) === undefined) await atomicWrite(keep, "");
+    const path = `.scarlint/${dir}/.gitkeep`;
+    const keep = await safePath(root, path);
+    if (await readOptional(keep) === undefined) {
+      await atomicWrite(keep, "");
+      if (source !== undefined) restored.push(path);
+    }
   }
   const text = document.toString();
-  if (source !== text) await atomicWrite(config, text);
+  const changed: string[] = [];
+  if (source !== text) {
+    await atomicWrite(config, text);
+    changed.push("sgconfig.yml");
+  }
   let ignored = await readOptional(ignore) ?? "";
   const previous = ignored;
   for (const entry of ["pending/", "state.json"]) {
     if (!ignored.split(/\r?\n/).includes(entry)) ignored += `${ignored && !ignored.endsWith("\n") ? "\n" : ""}${entry}\n`;
   }
-  if (ignored !== previous) await atomicWrite(ignore, ignored);
-  return ["sgconfig.yml", ".scarlint/.gitignore"];
+  if (ignored !== previous) {
+    await atomicWrite(ignore, ignored);
+    changed.push(".scarlint/.gitignore");
+  }
+  return [...changed, ...restored];
 };
 
 const idPattern = /^[a-z][a-z0-9-]*$/;
