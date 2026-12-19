@@ -1,0 +1,19 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the GitHub release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v want="${TAG#v}" '/^## /{show=($2==want); next} show' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
