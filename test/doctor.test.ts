@@ -108,34 +108,10 @@ test("doctor refuses symlinked agent settings", async t => {
   assert.match(result.output, /Refusing to follow a symlink/);
 });
 
-test("doctor checks Gemini configuration and reports waiting candidates", async t => {
+test("doctor reports waiting candidates", async t => {
   const root = await project(t);
-  await init(root, { agents: ["gemini"], preCommit: false, githubAction: false });
   await writeFile(join(root, ".scarlint/pending/example.json"), "{}");
   const healthy = await diagnose(t, root);
   assert.equal(healthy.code, 0);
-  assert.match(healthy.output, /ok +Gemini CLI/);
   assert.match(healthy.output, /Waiting candidates: 1/);
-  await writeFile(join(root, ".gemini/settings.json"), "{}");
-  const broken = await diagnose(t, root);
-  assert.equal(broken.code, 1);
-  assert.match(broken.output, /problem +Gemini CLI:.*missing scarlint hook/);
-});
-
-test("doctor rejects malformed Gemini entries and init repairs only its own hook", async t => {
-  const root = await project(t);
-  const options = { agents: ["gemini"] as const, preCommit: false, githubAction: false };
-  await init(root, options);
-  const file = join(root, ".gemini/settings.json");
-  const own = { name: "scarlint", type: "command", command: "npx --no-install scarlint hook gemini", timeout: 30000 };
-  const other = { name: "other", type: "command", command: "echo other", timeout: 1000 };
-  const { readFile } = await import("node:fs/promises");
-  for (const change of [{ name: "wrong" }, { type: "wrong" }, { timeout: 1 }]) {
-    const settings = { hooks: { AfterTool: [{ matcher: "write_file|replace", hooks: [other, { ...own, ...change }] }] } };
-    await writeFile(file, JSON.stringify(settings));
-    assert.match((await diagnose(t, root)).output, /problem +Gemini CLI/);
-    await init(root, options);
-    assert.deepEqual(JSON.parse(await readFile(file, "utf8")).hooks.AfterTool[0].hooks, [other, own]);
-    assert.match((await diagnose(t, root)).output, /ok +Gemini CLI/);
-  }
 });

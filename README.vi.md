@@ -37,8 +37,6 @@ Bạn cần Node.js 20 trở lên, một dự án dùng Git và công cụ AI ch
 
 5. Lưu `package.json`, tệp khóa phiên bản, `sgconfig.yml`, `.scarlint/` và các cài đặt trợ lý AI hoặc workflow đã tạo vào Git.
 
-Với Gemini CLI, chạy `npx scarlint init --agent gemini` để cài hook trong `.gemini/settings.json`. Hook này làm theo tài liệu của Gemini CLI và chưa được thử với Gemini CLI thật.
-
 scarlint lưu quy tắc trong `.scarlint/rules/`, bài kiểm tra trong `.scarlint/tests/` và quyết định loại đề xuất từ `import` trong `.scarlint/discarded.json` nếu có. Tệp `.scarlint/.gitignore` loại hàng đợi (`pending/`) và số lần phát hiện (`state.json`) trên máy này khỏi Git.
 
 Lệnh kiểm tra trước commit nằm trong `.git/hooks`, nên mỗi người chạy `npx scarlint init` một lần sau khi tải dự án về. Lệnh này dùng gói đã cài, vì vậy cần chạy `npm ci` trước. npm có thể cảnh báo rằng tập lệnh cài đặt của `@ast-grep/cli` chưa chạy; scarlint vẫn hoạt động bình thường.
@@ -67,7 +65,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 
 | Lệnh | Công dụng |
 | --- | --- |
-| `init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn trợ lý để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
+| `init [--agent claude,codex] [--no-pre-commit] [--github-action]` | Thiết lập ast-grep và lệnh kiểm tra trước khi Git tạo commit. Chọn trợ lý để kiểm tra sau khi sửa tệp. Nếu đã có lệnh kiểm tra trước commit hoặc thư mục chứa lệnh được dùng chung, scarlint in ra dòng cần thêm. Có thể tạo quy trình GitHub Actions để chạy bài kiểm tra và quét mã. |
 | `import [file...]` | Phân loại tệp hướng dẫn và tạo quy tắc đã kiểm chứng. Hỗ trợ `--agent`, `--timeout`, `--yes`, `--verbose` và `--again`. |
 | `learn [description]` | Đề xuất và kiểm chứng quy tắc. Chọn một nguồn bằng `--commit <rev>`, `--staged`, `--worktree` hoặc `--no-diff` (cần mô tả). Dùng `--agent <name>` với `auto`, `claude`, `codex`, `grok` hoặc `custom`. Đặt thời gian chờ bằng `--timeout <seconds>` (mặc định 180 giây). Dùng `--yes` để lưu ngay, kèm `--allow-existing` nếu dự án đã có chỗ khớp. Khi chạy không có phiên dòng lệnh tương tác và không dùng `--yes`, scarlint lưu đề xuất để xem sau. |
 | `add [id...] [--all]` | Liệt kê quy tắc có sẵn, hoặc kiểm chứng rồi lưu các quy tắc được chỉ định. `--all` thêm quy tắc có sẵn cho ngôn ngữ có trong các tệp Git đang theo dõi và các tệp chưa được theo dõi mà Git không bỏ qua. Mã không có trong danh sách là lỗi dùng lệnh. Quy tắc không vượt qua kiểm chứng được báo lỗi và lệnh tiếp tục với quy tắc khác. |
@@ -79,7 +77,7 @@ AI có thể dựa vào kết quả kiểm tra để sửa đề xuất, với t
 | `accept [id...]` | Kiểm chứng lại rồi lưu một hoặc nhiều đề xuất, hoặc liệt kê mã nếu không truyền mã nào. Các chỗ đã khớp vẫn có thể giữ nguyên mà không chặn commit cho đến khi có người sửa những dòng đó. |
 | `discard <id...>` | Loại một hoặc nhiều đề xuất khỏi hàng đợi và lưu quyết định đối với các câu hướng dẫn đã nhập. |
 | `prune [--days <days>] [--apply] [--yes]` | Liệt kê các quy tắc scarlint có bài kiểm tra thất bại, có mẫu đường dẫn không khớp tệp nào Git theo dõi, hoặc đã quá hạn mà chưa phát hiện lần nào trên máy này (mặc định 90 ngày). `--apply` xóa quy tắc đủ điều kiện sau khi hỏi xác nhận. `--yes` bỏ qua bước hỏi và là tùy chọn bắt buộc khi xóa trong phiên không tương tác. |
-| `hook claude`, `hook codex` hoặc `hook gemini` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
+| `hook claude` hoặc `hook codex` | Đọc thông tin về lần sửa tệp của trợ lý từ đầu vào chuẩn. Báo chỗ khớp trên các dòng đã đổi, hoặc ở bất kỳ đâu trong tệp mới chưa được Git theo dõi. Trợ lý nhận kết quả qua đầu ra lỗi chuẩn. |
 | `doctor` | Kiểm tra Git, ast-grep, quy tắc, bài kiểm tra, hook và một ví dụ vi phạm. Hiện số đề xuất đang chờ duyệt. |
 | `--help`, `<command> --help`, `--version` | Xem cách dùng, trợ giúp cho từng lệnh hoặc phiên bản. `-h` cũng mở trợ giúp. |
 
@@ -140,7 +138,7 @@ Các công cụ AI được hỗ trợ sẵn chạy trong thư mục tạm, vớ
 
 Giữ lại `sgconfig.yml`, `.scarlint/rules/` và `.scarlint/tests/`. Đây là các tệp theo định dạng ast-grep. Chạy `ast-grep scan` và `ast-grep test --skip-snapshot-tests` từ thư mục gốc của dự án.
 
-Để gỡ scarlint, hãy bỏ gói khỏi dự án và xóa các mục gọi scarlint trong hook trước commit của Git và trong cài đặt trợ lý đã bật (`.claude/settings.json`, `.codex/hooks.json` hoặc `.gemini/settings.json`). Xóa `.github/workflows/scarlint.yml` nếu scarlint đã tạo tệp đó. Bạn cũng có thể xóa `.scarlint/discarded.json`, `.scarlint/pending/`, `.scarlint/state.json` và các mục dành cho hàng đợi và số lần phát hiện trong `.scarlint/.gitignore`.
+Để gỡ scarlint, hãy bỏ gói khỏi dự án và xóa các mục gọi scarlint trong hook trước commit của Git và trong cài đặt trợ lý đã bật (`.claude/settings.json` hoặc `.codex/hooks.json`). Xóa `.github/workflows/scarlint.yml` nếu scarlint đã tạo tệp đó. Bạn cũng có thể xóa `.scarlint/discarded.json`, `.scarlint/pending/`, `.scarlint/state.json` và các mục dành cho hàng đợi và số lần phát hiện trong `.scarlint/.gitignore`.
 
 ## Lựa chọn khác
 

@@ -11,7 +11,7 @@ import { missing, object, readOptional, recordHits, safePath, scanConfig } from 
 import { ScarlintError } from "./types.js";
 import { touches } from "./verify.js";
 
-function hookPaths(agent: "claude" | "codex" | "gemini", input: string): string[] {
+function hookPaths(agent: "claude" | "codex", input: string): string[] {
   const payload = object(JSON.parse(input));
   if (!payload) throw new ScarlintError("Expected a hook JSON object.");
   const tool = object(payload.tool_input);
@@ -23,15 +23,11 @@ function hookPaths(agent: "claude" | "codex" | "gemini", input: string): string[
       .map((match) => match[1] ?? "");
   }
 
-  if (agent === "gemini") {
-    if (typeof payload.tool_name !== "string") throw new ScarlintError("Missing hook tool_name.");
-    if (!["write_file", "replace"].includes(payload.tool_name)) return [];
-  }
   if (typeof tool?.file_path !== "string" || !tool.file_path) throw new ScarlintError("Invalid hook file_path.");
   return [tool.file_path];
 }
 
-export async function hook(root: string, cwd: string, agent: "claude" | "codex" | "gemini", input: string, report = console.error): Promise<number> {
+export async function hook(root: string, cwd: string, agent: "claude" | "codex", input: string, report = console.error): Promise<number> {
   try {
     const paths = new Set<string>();
     const rawPaths = hookPaths(agent, input).map(raw => resolve(cwd, raw));

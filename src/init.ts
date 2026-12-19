@@ -6,7 +6,7 @@ import { atomicWrite, ensureLayout, missing, object, readOptional, safePath } fr
 import { ScarlintError } from "./types.js";
 
 interface InitOptions {
-  agents: readonly ("claude" | "codex" | "gemini")[];
+  agents: readonly ("claude" | "codex")[];
   preCommit: boolean;
   githubAction: boolean;
 }
@@ -70,28 +70,27 @@ export async function preCommitPath(root: string): Promise<{ file: string; ours:
 export async function init(root: string, options: InitOptions): Promise<string[]> {
   const settings = [];
   for (const agent of new Set(options.agents)) {
-    const path = agent === "claude" ? ".claude/settings.json" : agent === "gemini" ? ".gemini/settings.json" : ".codex/hooks.json";
+    const path = agent === "claude" ? ".claude/settings.json" : ".codex/hooks.json";
     const file = await safePath(root, path);
     const source = await readOptional(file);
-    const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : agent === "gemini" ? "write_file|replace" : "apply_patch";
+    const matcher = agent === "claude" ? "Edit|Write|MultiEdit" : "apply_patch";
     const command = `npx --no-install scarlint hook ${agent}`;
     try {
       const data = object(JSON.parse(source ?? "{}"));
       if (!data) throw new Error();
       const hooks = object(data.hooks ?? {});
       if (!hooks) throw new Error();
-      const entries = hooks[agent === "gemini" ? "AfterTool" : "PostToolUse"] ?? [];
+      const entries = hooks.PostToolUse ?? [];
       if (!Array.isArray(entries)) throw new Error();
       const matching = entries.map(object).find((entry) => entry?.matcher === matcher);
       if (matching && !Array.isArray(matching.hooks)) throw new Error();
       const commands: unknown[] = matching ? matching.hooks as unknown[] : [];
-      const entry = { type: "command", command, ...(agent === "gemini" ? { name: "scarlint", timeout: 30000 } : {}) };
-      const own = commands.findIndex(item => object(item)?.command === command && (agent === "gemini" || object(item)?.type === "command"));
-      if (own < 0 || Object.entries(entry).some(([key, value]) => object(commands[own])?.[key] !== value)) {
-        if (own < 0) commands.push(entry);
-        else commands[own] = { ...object(commands[own]), ...entry };
+      const entry = { type: "command", command };
+      const own = commands.findIndex(item => object(item)?.command === command && object(item)?.type === "command");
+      if (own < 0) {
+        commands.push(entry);
         if (!matching) entries.push({ matcher, hooks: commands });
-        hooks[agent === "gemini" ? "AfterTool" : "PostToolUse"] = entries;
+        hooks.PostToolUse = entries;
         data.hooks = hooks;
         settings.push([file, JSON.stringify(data, null, 2) + "\n"] as const);
       }

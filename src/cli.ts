@@ -30,7 +30,7 @@ const commands = {
     options: { all: bool },
   },
   init: {
-    syntax: "init [--agent claude,codex,gemini] [--no-pre-commit] [--github-action]", example: "init",
+    syntax: "init [--agent claude,codex] [--no-pre-commit] [--github-action]", example: "init",
     options: { agent: str, "no-pre-commit": bool, "github-action": bool },
   },
   check: { syntax: "check [paths... | --staged | --since <rev>] [--json] [--protect-rules]", example: "check --staged", options: { staged: bool, since: str, json: bool, "protect-rules": bool } },
@@ -42,7 +42,7 @@ const commands = {
   review: { syntax: "review [id...]", example: "review", options: {} },
   discard: { syntax: "discard <id...>", example: "discard no-eval", options: {} },
   prune: { syntax: "prune [--days <days>] [--apply] [--yes]", example: "prune --days 90", options: { days: str, apply: bool, yes: bool } },
-  hook: { syntax: "hook claude|codex|gemini", example: "hook codex", options: {} },
+  hook: { syntax: "hook claude|codex", example: "hook codex", options: {} },
 };
 
 function usage(message: string): never {
@@ -144,7 +144,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     }
     case "init": {
       const agents = gets("agent")?.split(",").map((name) => {
-        if (name !== "claude" && name !== "codex" && name !== "gemini") usage("Init agents must be claude, codex or gemini.");
+        if (name !== "claude" && name !== "codex") usage("Init agents must be claude or codex.");
         return name;
       }) ?? [];
       for (const message of await init(await root(), {
@@ -220,7 +220,7 @@ Exit codes: 0 ok, 1 errors found or failure, 2 usage, 3 saved for review, 4 not 
     }
     case "hook": {
       const agent = positionals[0];
-      if (agent !== "claude" && agent !== "codex" && agent !== "gemini") usage("Choose scarlint hook claude or scarlint hook codex.");
+      if (agent !== "claude" && agent !== "codex") usage("Choose scarlint hook claude or scarlint hook codex.");
       const repo = await root();
       process.stdin.setEncoding("utf8");
       let input = "";

@@ -122,23 +122,3 @@ test("hooks report named suppressions and edits to configured rules", async (t) 
     assert.equal(result.stderr, "");
   });
 });
-
-test("Gemini hook sends violations on stderr and keeps stdout empty", async t => {
-  const root = await mkdtemp(join(tmpdir(), "scarlint gemini hook "));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  execFileSync("git", ["init"], { cwd: root, stdio: "pipe" });
-  const cli = (input: string, ...args: string[]) => spawnSync(process.execPath, [
-    fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args,
-  ], { cwd: root, input, encoding: "utf8" });
-  assert.equal(cli("", "init", "--agent", "gemini", "--no-pre-commit").status, 0);
-  for (const payload of [{}, { tool_name: null }, { tool_name: 42 }, { tool_name: ["write_file"] }]) assert.equal(cli(JSON.stringify(payload), "hook", "gemini").status, 1);
-  await writeFile(join(root, ".scarlint/rules/no-bad.yml"), "id: no-bad\nlanguage: TypeScript\nseverity: error\nmessage: Avoid bad calls\nrule: {pattern: bad()}\n");
-  for (const [tool_name, source, code] of [["write_file", "bad();", 2], ["replace", "good();", 0]] as const) {
-    await writeFile(join(root, "source.ts"), source);
-    const result = cli(JSON.stringify({ tool_name, tool_input: { file_path: "source.ts" } }), "hook", "gemini");
-    assert.equal(result.status, code, result.stderr);
-    assert.equal(result.stdout, "");
-    if (code) assert.match(result.stderr, /no-bad\r?\nAvoid bad calls/);
-    else assert.equal(result.stderr, "");
-  }
-});

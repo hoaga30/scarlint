@@ -54,34 +54,3 @@ test("pre-commit is written once per repo and never into a shared hooks folder",
   assert.match((await init(root, options)).join("\n"), /Existing pre-commit hook/);
   assert.equal(await readFile(hook, "utf8"), "mine");
 });
-
-test("Gemini init merges settings, preserves permissions and is idempotent", async t => {
-  const { chmod, stat } = await import("node:fs/promises");
-  for (const existing of [false, true]) {
-    const root = await mkdtemp(join(tmpdir(), "scarlint gemini "));
-    t.after(() => rm(root, { recursive: true, force: true }));
-    const file = join(root, ".gemini/settings.json");
-    const other = { name: "other", type: "command", command: "echo other", timeout: 1000 };
-    if (existing) {
-      await mkdir(join(root, ".gemini"));
-      await writeFile(file, JSON.stringify({ other: true, hooks: { BeforeTool: [], AfterTool: [{ matcher: "write_file|replace", hooks: [other] }] } }));
-      if (process.platform !== "win32") await chmod(file, 0o640);
-    }
-    const options = { agents: ["gemini"] as const, preCommit: false, githubAction: false };
-    await init(root, options);
-    const first = await readFile(file, "utf8");
-    const settings = JSON.parse(first);
-    const hooks = settings.hooks.AfterTool;
-    assert.equal(hooks.length, 1);
-    assert.equal(hooks[0].matcher, "write_file|replace");
-    assert.deepEqual(hooks[0].hooks, [...(existing ? [other] : []), { name: "scarlint", type: "command", command: "npx --no-install scarlint hook gemini", timeout: 30000 }]);
-    if (existing) {
-      assert.equal(settings.other, true);
-      assert.deepEqual(settings.hooks.BeforeTool, []);
-      if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o640);
-    }
-    await init(root, options);
-    assert.equal(await readFile(file, "utf8"), first);
-    assert.doesNotMatch(await readFile(join(root, ".scarlint/.gitignore"), "utf8"), /discarded\.json/);
-  }
-});
